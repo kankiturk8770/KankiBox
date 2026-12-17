@@ -1,0 +1,64 @@
+package app.kankibox.model
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * One server: [proxy] is its definition as a Clash/Concord proxy map, exactly what the core runs.
+ * [group] is the subscription it came from, or [MANUAL].
+ */
+@Serializable
+data class Node(
+    val id: String,
+    val name: String,
+    val proxy: JsonObject,
+    val group: String = MANUAL,
+    val addedAt: Long = 0,
+    /** The share link it was imported from, given back as is when shared. */
+    val link: String? = null,
+) {
+    val type: String get() = proxy.text("type").orEmpty().lowercase()
+    val server: String get() = proxy.text("server").orEmpty()
+    val port: Int get() = proxy["port"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+
+    /** The transport under the protocol: tcp, ws, grpc, h2, xhttp, httpupgrade, quic, udp… */
+    val transport: String
+        get() = when (type) {
+            "hysteria", "hysteria2", "tuic", "wireguard", "masque", "shadowquic" ->
+                if (type == "masque") proxy.text("network") ?: "h3" else "udp"
+            else -> proxy.text("network") ?: "tcp"
+        }
+
+    /** tls, reality or none. */
+    val security: String
+        get() = when {
+            proxy["reality-opts"] != null -> "reality"
+            proxy["tls"]?.jsonPrimitive?.booleanOrNull == true -> "tls"
+            type in TLS_ALWAYS -> "tls"
+            else -> "none"
+        }
+
+    /** Whether the node carries UDP (games, calls, QUIC). */
+    val supportsUdp: Boolean
+        get() = when (type) {
+            in UDP_NATIVE -> true
+            else -> proxy["udp"]?.jsonPrimitive?.booleanOrNull ?: false
+        }
+
+    companion object {
+        const val MANUAL = "manual"
+        private val TLS_ALWAYS = setOf("trojan", "hysteria", "hysteria2", "tuic", "anytls", "masque", "naive")
+        private val UDP_NATIVE = setOf("hysteria", "hysteria2", "tuic", "wireguard", "masque", "shadowquic")
+    }
+}
+
+internal fun JsonObject.text(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull
+
+internal fun JsonObject.int(key: String): Int? = this[key]?.jsonPrimitive?.intOrNull
+
+internal fun JsonObject.obj(key: String): JsonObject? = (this[key] as? JsonObject)?.jsonObject
