@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+/core/target/
+/app/src/main/jniLibs/
+*.jks
+*.keystore
+captures/
+.kotlin/

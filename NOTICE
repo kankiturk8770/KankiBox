@@ -1,0 +1,13 @@
+KankiBox
+Copyright (C) 2026 KankiBox contributors
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, version 3. See LICENSE.
+
+KankiBox runs the Concord proxy core (https://github.com/concord-net/concord),
+GPL-3.0, built from source at tag v0.1.0+3 by scripts/build-core.sh. Concord's
+own third-party notices ship with its sources (THIRD_PARTY_NOTICES.md).
+
+The Android VPN integration follows the approach of FlClash
+(https://github.com/chen08209/FlClash), GPL-3.0.

@@ -1,0 +1,84 @@
+<div align="center">
+
+# KankiBox
+
+**A fast, private Android VPN client on one core — every protocol, one tap.**
+
+[فارسی](#فارسی) · [English](#english)
+
+</div>
+
+## English
+
+KankiBox runs every protocol in a single in-process core, [Concord](https://github.com/concord-net/concord), so there is no engine switching and no second app to install.
+
+### Protocols
+
+| Family | Protocols |
+| --- | --- |
+| V2Ray | VLESS (REALITY, Vision, XHTTP, WS, gRPC, H2, HTTPUpgrade), VMess, Trojan |
+| QUIC | Hysteria 2, Hysteria, TUIC, MASQUE (H3 / H2) |
+| WireGuard | WireGuard, AmneziaWG (Jc/Jmin/Jmax, S1–S4, H1–H4, I1–I5) |
+| Others | Shadowsocks (+ plugins), ShadowsocksR, SOCKS5, HTTP, AnyTLS, Snell |
+
+### Import anything
+
+- Share links: `vless://`, `vmess://`, `trojan://`, `ss://`, `hysteria2://`, `hy2://`, `tuic://`, `wireguard://`, `masque://`, `anytls://` …
+- Subscriptions (base64, plain links, Clash/Mihomo YAML) with usage, expiry and auto-update.
+- WireGuard and AmneziaWG `.conf` files, Xray JSON configs, Clash YAML profiles.
+- From the clipboard, a QR code, a file, the share sheet or a link (`kankibox://install-sub?url=…`).
+
+### Features
+
+- Protocol, transport, security and TCP/UDP badges on every server.
+- Real delay tests (full request through each server), sort by delay, remove failed servers, auto-select the fastest.
+- Smart routing for Iran: `.ir` and Iranian IPs direct, optional ad blocking, custom rules.
+- DNS: Fake-IP or real IP, DoH/DoT/DoQ remote DNS, direct DNS for Iranian domains, no DNS or IPv6 leaks.
+- Per-app routing, local HTTP/SOCKS proxy, LAN sharing, Quick Settings tile, Always-on VPN.
+- Live speed in the notification, exit IP and country, core logs.
+- Servers and settings encrypted with the Android Keystore; no backups, no analytics, no ads.
+- AMOLED black glass design, Persian and English, right-to-left layout.
+
+### Build
+
+```sh
+export ANDROID_HOME=/path/to/android-sdk ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865
+./scripts/build-core.sh          # builds Concord + JNI glue for arm64-v8a, armeabi-v7a, x86_64
+./gradlew assembleRelease        # signing from KB_KEYSTORE, KB_KEYSTORE_PASS, KB_KEY_ALIAS
+```
+
+Needs JDK 17, Android SDK 36, NDK 29 and Rust 1.100 (pinned by `rust-toolchain.toml`).
+
+### License
+
+GPL-3.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+## فارسی
+
+<div dir="rtl">
+
+کنکی‌باکس همه پروتکل‌ها را با یک هسته، [Concord](https://github.com/concord-net/concord)، داخل خود برنامه اجرا می‌کند؛ بدون عوض کردن هسته و بدون نصب برنامه دوم.
+
+### پروتکل‌ها
+
+VLESS (با REALITY، Vision، XHTTP، WS، gRPC، H2، HTTPUpgrade)، VMess، Trojan، Hysteria 2، Hysteria، TUIC، MASQUE (H3 و H2)، WireGuard، AmneziaWG، Shadowsocks، ShadowsocksR، SOCKS5، HTTP، AnyTLS و Snell.
+
+### وارد کردن کانفیگ
+
+- لینک‌های اشتراک‌گذاری مثل `vless://`، `vmess://`، `trojan://`، `ss://`، `hysteria2://`، `tuic://`، `masque://` و بقیه.
+- ساب (base64، لینک ساده، YAML کلش) با نمایش حجم مصرفی، تاریخ انقضا و به‌روزرسانی خودکار.
+- فایل‌های ‎.conf‎ وایرگارد و امنزیا، کانفیگ JSON ایکس‌ری و پروفایل YAML کلش.
+- از کلیپ‌بورد، کد QR، فایل، منوی اشتراک‌گذاری یا لینک (`kankibox://install-sub?url=…`).
+
+### امکانات
+
+- نشان پروتکل، ترنسپورت، امنیت و TCP/UDP برای هر سرور.
+- تست پینگ واقعی، مرتب‌سازی بر اساس پینگ، حذف سرورهای خراب و انتخاب خودکار سریع‌ترین.
+- مسیریابی هوشمند برای ایران: سایت‌ها و IPهای ایرانی مستقیم، مسدود کردن تبلیغات و قوانین دلخواه.
+- DNS با Fake-IP یا IP واقعی، DoH/DoT/DoQ، DNS مستقیم برای دامنه‌های ایرانی، بدون نشت DNS یا IPv6.
+- پروکسی برای برنامه‌های انتخابی، پروکسی محلی HTTP/SOCKS، اشتراک روی شبکه محلی، کاشی تنظیمات سریع و VPN همیشه روشن.
+- سرعت زنده در اعلان، IP و کشور خروجی و لاگ هسته.
+- سرورها و تنظیمات با Android Keystore رمز می‌شوند؛ بدون بکاپ ابری، بدون آمارگیری و بدون تبلیغ.
+- طراحی شیشه‌ای مشکی برای صفحه‌های AMOLED، فارسی و انگلیسی، راست‌چین.
+
+</div>
