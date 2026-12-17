@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
@@ -75,6 +77,7 @@ import app.kankibox.ui.components.DelayBadge
 import app.kankibox.ui.components.GlassCard
 import app.kankibox.ui.components.NodeBadges
 import app.kankibox.ui.components.QrImage
+import app.kankibox.ui.components.tabBarClearance
 import app.kankibox.ui.theme.Kanki
 
 private enum class Sort(val label: Int) { ADDED(R.string.sort_added), NAME(R.string.sort_name), DELAY(R.string.sort_delay) }
@@ -94,7 +97,7 @@ fun ServersScreen(model: MainViewModel, open: (Page) -> Unit) {
     var moreMenu by remember { mutableStateOf(false) }
 
     val groups = listOf(null to stringResource(R.string.group_all), Node.MANUAL to stringResource(R.string.group_manual)) +
-        app.subscriptions.map { it.id to it.name }
+        app.subscriptions.map { it.id to it.label }
     val shown = app.nodes
         .filter { group == null || it.group == group }
         .filter { query.isBlank() || it.name.contains(query, ignoreCase = true) || it.server.contains(query, ignoreCase = true) || it.protocolMatches(query) }
@@ -143,7 +146,7 @@ fun ServersScreen(model: MainViewModel, open: (Page) -> Unit) {
                 EmptyServers(Modifier.align(Alignment.Center)) { importing = true }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 180.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = tabBarClearance(extra = 88.dp)),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(shown, key = { it.id }) { node ->
@@ -152,7 +155,7 @@ fun ServersScreen(model: MainViewModel, open: (Page) -> Unit) {
                 }
             }
             Row(
-                Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 20.dp, bottom = 96.dp),
+                Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = tabBarClearance(extra = 4.dp)),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Fab(Icons.Rounded.Bolt, stringResource(R.string.test_all), busy = "test" in busy) { model.test(shown.map { it.id }.toSet()) }
@@ -172,7 +175,7 @@ private fun NodeRow(node: Node, selected: Boolean, delay: Delay?, onSelect: () -
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(node.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (selected) Kanki.Cyan else Kanki.Text)
-                Text("${node.server}:${node.port}", style = MaterialTheme.typography.bodySmall, color = Kanki.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(node.server, style = MaterialTheme.typography.bodySmall, color = Kanki.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 NodeBadges(node)
             }
@@ -214,8 +217,11 @@ private fun ImportSheet(model: MainViewModel, open: (Page) -> Unit, onDismiss: (
         if (uri != null) model.importFile(uri)
         onDismiss()
     }
-    ModalBottomSheet(onDismiss, containerColor = Kanki.Black, scrimColor = Kanki.Black.copy(alpha = 0.6f)) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    ModalBottomSheet(onDismiss, containerColor = Kanki.Surface, scrimColor = Kanki.Black.copy(alpha = 0.6f)) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Text(stringResource(R.string.add), style = MaterialTheme.typography.titleLarge)
             when (mode) {
                 "subscription" -> SubscriptionForm(onDone = { name, url -> model.addSubscription(name, url); onDismiss() })
@@ -274,21 +280,23 @@ private fun NodeActions(model: MainViewModel, node: Node, onDismiss: () -> Unit)
     val shareText = node.link ?: node.proxy.toString()
     when (view) {
         "qr" -> AlertDialog(onDismiss, confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
-            title = { Text(node.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, text = { QrImage(shareText) }, containerColor = Kanki.Black)
+            title = { Text(node.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, text = { QrImage(shareText) }, containerColor = Kanki.Surface)
         "rename" -> {
             var name by remember { mutableStateOf(node.name) }
-            AlertDialog(onDismiss, containerColor = Kanki.Black, title = { Text(stringResource(R.string.rename)) },
+            AlertDialog(onDismiss, containerColor = Kanki.Surface, title = { Text(stringResource(R.string.rename)) },
                 text = { OutlinedTextField(name, { name = it.take(MainViewModel.MAX_NAME) }, singleLine = true) },
                 confirmButton = { TextButton({ model.rename(node, name); onDismiss() }, enabled = name.isNotBlank()) { Text(stringResource(R.string.save)) } },
                 dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } })
         }
-        "delete" -> AlertDialog(onDismiss, containerColor = Kanki.Black, title = { Text(stringResource(R.string.delete_confirm, node.name)) },
+        "delete" -> AlertDialog(onDismiss, containerColor = Kanki.Surface, title = { Text(stringResource(R.string.delete_confirm, node.name)) },
             confirmButton = { TextButton({ model.delete(setOf(node.id)); onDismiss() }) { Text(stringResource(R.string.delete), color = Kanki.Red) } },
             dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } })
-        else -> AlertDialog(onDismiss, containerColor = Kanki.Black,
+        else -> AlertDialog(onDismiss, containerColor = Kanki.Surface,
             title = { Text(node.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             text = {
                 Column {
+                    // The full address is shown only here, on request; cards show the bare host.
+                    Text("${node.server}:${node.port}", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = Kanki.TextDim)
                     ActionItem(R.string.test) { model.test(setOf(node.id)); onDismiss() }
                     ActionItem(R.string.share_qr) { view = "qr" }
                     ActionItem(R.string.copy_link) { copy(context, shareText); onDismiss() }

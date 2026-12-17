@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.kankibox.R
 import app.kankibox.ui.MainViewModel
+import app.kankibox.ui.components.tabBarClearance
 import app.kankibox.ui.theme.Kanki
 
 /** The core's live log, newest at the bottom; it follows only while this screen is open. */
@@ -58,7 +59,7 @@ fun LogsScreen(model: MainViewModel) {
             IconButton(model::clearLogs) { Icon(Icons.Rounded.DeleteSweep, stringResource(R.string.clear)) }
         }
         if (logs.isEmpty()) Text(stringResource(R.string.logs_empty), Modifier.padding(20.dp), color = Kanki.TextDim)
-        LazyColumn(state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 110.dp)) {
+        LazyColumn(state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = tabBarClearance())) {
             items(logs) { entry ->
                 Text(
                     entry.text,

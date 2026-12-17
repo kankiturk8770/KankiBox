@@ -198,7 +198,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 graph.subscriptions.refresh(subscription.id)
             } catch (error: ImportException) {
-                say("${subscription.name}: ${error.message}")
+                say("${subscription.label}: ${error.message}")
             }
         }
     }
@@ -212,7 +212,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun refreshDueSubscriptions() {
         if (!state.value.settings.autoUpdateSubscriptions) return
-        graph.subscriptions.refreshDue().forEach { (subscription, error) -> say("${subscription.name}: $error") }
+        graph.subscriptions.refreshDue().forEach { (subscription, error) -> say("${subscription.label}: $error") }
     }
 
     // Settings

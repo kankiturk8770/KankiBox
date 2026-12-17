@@ -3,6 +3,7 @@ package app.kankibox.store
 import app.kankibox.importer.FetchedSubscription
 import app.kankibox.importer.Imported
 import app.kankibox.model.Node
+import app.kankibox.model.Subscription
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -81,6 +82,18 @@ class LibraryTest {
         assertEquals(keep.id, state.settings.selectedNodeId)
         assertEquals("Panel", state.subscriptions.single().name)
         assertEquals(6, state.subscriptions.single().autoUpdateHours)
+    }
+
+    @Test
+    fun `a subscription shows only its domain, never the port, path or token, and a custom name stays`() = runBlocking {
+        val library = Library(store())
+        val sub = library.addSubscription("", "https://user@sub.example.com:2053/api/sub/t0ken?x=1")
+        assertEquals("sub.example.com", sub.name)
+        assertEquals("sub.example.com", sub.label)
+        val legacy = sub.copy(name = "sub.example.com:2053")
+        assertEquals("sub.example.com", legacy.label)
+        assertEquals("[2001:db8::1]", Subscription("i", "[2001:db8::1]:8443", "https://[2001:db8::1]:8443/s").label)
+        assertEquals("Mine", sub.copy(name = "Mine").label)
     }
 
     @Test

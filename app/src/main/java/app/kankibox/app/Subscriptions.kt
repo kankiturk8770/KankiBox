@@ -26,7 +26,7 @@ class Subscriptions(private val library: Library, private val importer: Importer
         val subscription = library.state.value.subscriptions.firstOrNull { it.id == id } ?: throw ImportException("This subscription was removed")
         try {
             val fetched = withContext(Dispatchers.IO) { fetcher.fetch(subscription.url) }
-            val result = importer.import(fetched.body, subscription.name)
+            val result = importer.import(fetched.body, subscription.label)
             library.refreshed(id, fetched, result.proxies)
             result.proxies.size
         } catch (error: ImportException) {

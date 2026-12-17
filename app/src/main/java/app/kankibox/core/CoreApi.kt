@@ -71,7 +71,7 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
         rpc.close()
     }
 
-    /** Applies the profile at [path] (inside the home directory), selecting [selection]. */
+    /** Applies the profile at the absolute [path] inside the home directory, selecting [selection]. */
     suspend fun applyConfig(path: String, selection: Map<String, String>, testUrl: String, delayTimeoutMs: Long): List<ConfigWarning> {
         ensureReady()
         val result = rpc.call(
@@ -134,14 +134,6 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
         ensureReady()
         val result = rpc.call("convert.subscription", buildJsonObject { putJsonObject("profile") { put("path", path) } })
         return result.jsonObject["proxies"]?.jsonArray.orEmpty().mapNotNull { it as? JsonObject }
-    }
-
-    suspend fun validate(path: String): List<String> {
-        ensureReady()
-        val result = rpc.call("config.validate", buildJsonObject { putJsonObject("profile") { put("path", path) } })
-        return result.jsonObject["issues"]?.jsonArray.orEmpty().mapNotNull {
-            it.jsonObject["message"]?.jsonPrimitive?.contentOrNull
-        }
     }
 
     /** Tests every proxy in [proxies] at once (bounded by [concurrency]); emits each result. */

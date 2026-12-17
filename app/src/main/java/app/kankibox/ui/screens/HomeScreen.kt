@@ -63,6 +63,7 @@ import app.kankibox.ui.MainViewModel
 import app.kankibox.ui.components.DelayBadge
 import app.kankibox.ui.components.GlassCard
 import app.kankibox.ui.components.NodeBadges
+import app.kankibox.ui.components.tabBarClearance
 import app.kankibox.ui.theme.Kanki
 import app.kankibox.ui.theme.Mono
 import app.kankibox.util.formatBytes
@@ -88,7 +89,7 @@ fun HomeScreen(model: MainViewModel, onConnect: () -> Unit, onServers: () -> Uni
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .padding(horizontal = 20.dp)
-            .padding(bottom = 110.dp),
+            .padding(bottom = tabBarClearance()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {

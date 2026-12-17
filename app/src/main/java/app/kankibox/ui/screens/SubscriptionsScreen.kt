@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -65,7 +66,7 @@ fun SubscriptionsScreen(model: MainViewModel, onBack: () -> Unit) {
         if (app.subscriptions.isEmpty()) {
             Text(stringResource(R.string.no_subscriptions), Modifier.fillMaxWidth().align(Alignment.CenterHorizontally), color = Kanki.TextDim)
         }
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(app.subscriptions, key = { it.id }) { subscription ->
                 val count = app.nodes.count { it.group == subscription.id }
                 SubscriptionCard(subscription, count, "refresh:${subscription.id}" in busy, { model.refresh(subscription.id) }, { editing = subscription }, { deleting = subscription })
@@ -73,10 +74,10 @@ fun SubscriptionsScreen(model: MainViewModel, onBack: () -> Unit) {
         }
     }
     editing?.let { subscription ->
-        var name by remember { mutableStateOf(subscription.name) }
+        var name by remember { mutableStateOf(subscription.label) }
         var url by remember { mutableStateOf(subscription.url) }
         var hours by remember { mutableStateOf(subscription.autoUpdateHours.toString()) }
-        AlertDialog({ editing = null }, containerColor = Kanki.Black, title = { Text(stringResource(R.string.edit)) },
+        AlertDialog({ editing = null }, containerColor = Kanki.Surface, title = { Text(stringResource(R.string.edit)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(name, { name = it.take(MainViewModel.MAX_NAME) }, label = { Text(stringResource(R.string.name)) }, singleLine = true)
@@ -93,7 +94,7 @@ fun SubscriptionsScreen(model: MainViewModel, onBack: () -> Unit) {
             dismissButton = { TextButton({ editing = null }) { Text(stringResource(R.string.cancel)) } })
     }
     deleting?.let { subscription ->
-        AlertDialog({ deleting = null }, containerColor = Kanki.Black, title = { Text(stringResource(R.string.delete_confirm, subscription.name)) },
+        AlertDialog({ deleting = null }, containerColor = Kanki.Surface, title = { Text(stringResource(R.string.delete_confirm, subscription.label)) },
             text = { Text(stringResource(R.string.delete_subscription_body)) },
             confirmButton = { TextButton({ model.deleteSubscription(subscription.id); deleting = null }) { Text(stringResource(R.string.delete), color = Kanki.Red) } },
             dismissButton = { TextButton({ deleting = null }) { Text(stringResource(R.string.cancel)) } })
@@ -105,7 +106,7 @@ private fun SubscriptionCard(subscription: Subscription, count: Int, refreshing:
     GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(subscription.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subscription.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(pluralStringResource(R.plurals.servers_count, count, count), style = MaterialTheme.typography.bodySmall, color = Kanki.TextDim)
             }
             if (refreshing) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) else IconButton(onRefresh) { Icon(Icons.Rounded.Refresh, stringResource(R.string.update)) }

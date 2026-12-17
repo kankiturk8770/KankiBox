@@ -70,7 +70,7 @@ class Importer(private val core: CoreApi, private val home: File) {
         val file = File.createTempFile("import", ".yaml", dir)
         try {
             file.writeText(text)
-            return coreRead { core.convertSubscription("$SCRATCH/${file.name}") }
+            return coreRead { core.convertSubscription(file.absolutePath) }
         } finally {
             if (!file.delete()) file.deleteOnExit()
         }

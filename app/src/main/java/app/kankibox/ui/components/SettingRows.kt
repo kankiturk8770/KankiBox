@@ -74,7 +74,7 @@ fun EditRow(
     val error = validate(text)
     AlertDialog(
         { editing = false },
-        containerColor = Kanki.Black,
+        containerColor = Kanki.Surface,
         title = { Text(title) },
         text = {
             OutlinedTextField(
@@ -98,7 +98,7 @@ fun <T> ChoiceRow(title: String, options: List<T>, selected: T, label: @Composab
     if (!open) return
     AlertDialog(
         { open = false },
-        containerColor = Kanki.Black,
+        containerColor = Kanki.Surface,
         title = { Text(title) },
         text = {
             Column {

@@ -53,8 +53,9 @@ class ImporterTest {
                     }),
                 )
                 "convert.subscription" -> {
+                    // The embedded core opens a caller's path as given, never under its home.
                     val path = params!!["profile"]!!.jsonObject["path"]!!.jsonPrimitive.content
-                    onProfile(File(home, path))
+                    onProfile(File(path))
                     listOf(FakeCore.result(id, buildJsonObject {
                         put("proxies", buildJsonArray { add(buildJsonObject { put("name", "Y"); put("type", "trojan"); put("server", "203.0.113.7"); put("port", 443) }) })
                     }))
@@ -88,7 +89,11 @@ class ImporterTest {
     @Test
     fun `a clash profile is read by the core from a file inside home that is removed afterwards`() = runBlocking {
         var seen: File? = null
-        val (_, importer) = core(temp.root) { file -> seen = file; assertTrue(file.readText().startsWith("proxies:")) }
+        val (_, importer) = core(temp.root) { file ->
+            seen = file
+            assertTrue(file.isAbsolute)
+            assertTrue(file.readText().startsWith("proxies:"))
+        }
         val result = importer.import("proxies:\n  - {name: Y, type: trojan, server: 203.0.113.7, port: 443, password: p}\n")
         assertEquals("Y", result.proxies.single().proxy["name"]!!.jsonPrimitive.content)
         assertTrue(seen!!.canonicalPath.startsWith(temp.root.canonicalPath))

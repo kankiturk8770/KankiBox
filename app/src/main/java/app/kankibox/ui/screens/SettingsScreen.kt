@@ -41,6 +41,7 @@ import app.kankibox.ui.components.RowDivider
 import app.kankibox.ui.components.SectionTitle
 import app.kankibox.ui.components.SettingRow
 import app.kankibox.ui.components.SwitchRow
+import app.kankibox.ui.components.tabBarClearance
 import app.kankibox.ui.label
 
 @Composable
@@ -53,7 +54,7 @@ fun SettingsScreen(model: MainViewModel, open: (Page) -> Unit, onLanguage: (Lang
     var language by remember { mutableStateOf(LanguagePrefs.load(context)) }
     val geo = remember(busy) { model.geoFiles() }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 120.dp)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = tabBarClearance())) {
         Text(stringResource(R.string.tab_settings), Modifier.padding(start = 4.dp, top = 12.dp), style = MaterialTheme.typography.headlineMedium)
 
         SectionTitle(stringResource(R.string.section_routing))

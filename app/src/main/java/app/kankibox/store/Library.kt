@@ -48,7 +48,7 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
     }
 
     suspend fun addSubscription(name: String, url: String): Subscription {
-        val subscription = Subscription(newId(), name.trim().ifEmpty { hostOf(url) }, url.trim())
+        val subscription = Subscription(newId(), name.trim().ifEmpty { Subscription.domainOf(url) }, url.trim())
         store.update { state -> state.copy(subscriptions = state.subscriptions + subscription) }
         return subscription
     }
@@ -89,7 +89,7 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
                         it
                     } else {
                         it.copy(
-                            name = if (it.name == hostOf(it.url)) fetched.title ?: it.name else it.name,
+                            name = if (it.hasDefaultName) fetched.title ?: it.label else it.name,
                             updatedAt = time,
                             lastError = null,
                             usage = fetched.usage ?: it.usage,
@@ -114,7 +114,4 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
     private fun identity(proxy: JsonObject, name: String) = listOf(name, proxy.text("type"), proxy.text("server"), proxy.text("port"))
 
     private fun newId() = UUID.randomUUID().toString()
-
-    /** The default name of a subscription: its host. The URL was validated before it got here. */
-    private fun hostOf(url: String): String = url.trim().substringAfter("://").substringBefore('/').substringBefore('?').substringAfterLast('@').ifEmpty { "Subscription" }
 }
