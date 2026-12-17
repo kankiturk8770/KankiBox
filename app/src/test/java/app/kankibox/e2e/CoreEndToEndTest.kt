@@ -1,0 +1,99 @@
+package app.kankibox.e2e
+
+import app.kankibox.core.CoreApi
+import app.kankibox.core.RpcClient
+import app.kankibox.importer.Importer
+import app.kankibox.model.Node
+import app.kankibox.model.Settings
+import app.kankibox.profile.RuntimeProfile
+import app.kankibox.store.AppState
+import app.kankibox.ui.ExitInfo
+import app.kankibox.ui.MainViewModel
+import app.kankibox.vpn.CoreController
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/**
+ * The whole pipe against the real core: share links → core decoding → hardening → runtime profile →
+ * `config.apply` → `engine.start` → real delay tests and a real request through each server.
+ * Runs when `scripts/e2e-local.sh` provides the core binary, live test servers and their links;
+ * skipped otherwise (it needs servers, so it is not part of the unit-test gate).
+ */
+class CoreEndToEndTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private val binary = System.getenv("KB_E2E_CONCORD")?.let(::File)
+    private val inputs = System.getenv("KB_E2E_INPUTS")?.let(::File)
+    private val target = System.getenv("KB_E2E_URL")
+    private val expected = System.getenv("KB_E2E_EXIT")?.split(' ')?.let { ExitInfo(it[0], it[1]) }
+
+    @Test
+    fun `imported links connect through the real core`() = runBlocking {
+        assumeTrue("set by scripts/e2e-local.sh", binary != null && inputs != null && target != null && expected != null)
+        // The script keeps the core's home (its log and applied profile) next to the server logs.
+        val home = System.getenv("KB_E2E_HOME")?.let(::File) ?: temp.newFolder("home")
+        IpcTransport(binary!!, home).use { transport ->
+            val core = CoreApi(RpcClient(transport), home.path, 0)
+            core.ensureReady()
+
+            val importer = Importer(core, home)
+            val imported = inputs!!.listFiles()!!.sorted().flatMap { file ->
+                val result = importer.import(file.readText(), file.nameWithoutExtension)
+                assertTrue("${file.name}: ${result.skipped}", result.skipped.isEmpty())
+                result.proxies
+            }
+            val nodes = imported.mapIndexed { i, item -> Node("n$i", item.proxy["name"]!!.jsonPrimitive.content, item.proxy, link = item.link) }
+            println("e2e: ${nodes.size} servers: " + nodes.joinToString { "${it.name}=${it.protocolSummary()}" })
+            nodes.filter { it.security == "reality" }.forEach { node ->
+                assertTrue(node.name, node.proxy["reality-opts"]!!.jsonObject["support-x25519mlkem768"]!!.jsonPrimitive.boolean)
+            }
+
+            val settings = Settings(selectedNodeId = nodes.first().id, testUrl = target!!, delayTimeoutMs = 8000)
+            val controller = CoreController(core, home)
+            val profile = controller.apply(AppState(nodes = nodes, settings = settings))
+            core.startEngine()
+            val logs = launch(Dispatchers.IO) { core.watchLogs("debug").collect { println("e2e: core ${it.level} ${it.text}") } }
+            try {
+                println("e2e: applied, engine started")
+                val delays = withTimeout(60_000) {
+                    core.delayRun(profile.nameOf.values.toList(), target, 8000, 4).onEach { println("e2e: delay $it") }.toList()
+                }.associate { it.proxy to it.value }
+                nodes.forEach { node ->
+                    val delay = delays[profile.nameOf.getValue(node.id)]
+                    assertTrue("${node.name} (${node.protocolSummary()}): delay $delay", delay != null && delay > 0)
+                }
+
+                nodes.forEach { node ->
+                    controller.select(node.id, auto = false)
+                    val body = core.probeOutboundIp(RuntimeProfile.PROXY, listOf(target), 8000).getOrThrow()
+                    assertEquals("${node.name} exit", expected, MainViewModel.parseTrace(body))
+                }
+
+                val traffic = withTimeout(10_000) { core.watchTraffic().first { it.totalDown > 0 } }
+                assertTrue(traffic.totalDown > 0)
+                core.stopEngine()
+            } finally {
+                // Stop watching before the transport closes, so a failure is reported as itself.
+                logs.cancelAndJoin()
+            }
+        }
+    }
+
+    private fun Node.protocolSummary() = "$type/$transport/$security"
+}
