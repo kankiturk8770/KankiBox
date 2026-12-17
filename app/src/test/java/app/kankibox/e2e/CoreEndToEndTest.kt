@@ -1,7 +1,6 @@
 package app.kankibox.e2e
 
 import app.kankibox.core.CoreApi
-import app.kankibox.core.RpcClient
 import app.kankibox.importer.Importer
 import app.kankibox.model.Node
 import app.kankibox.model.Settings
@@ -49,7 +48,7 @@ class CoreEndToEndTest {
         // The script keeps the core's home (its log and applied profile) next to the server logs.
         val home = System.getenv("KB_E2E_HOME")?.let(::File) ?: temp.newFolder("home")
         IpcTransport(binary!!, home).use { transport ->
-            val core = CoreApi(RpcClient(transport), home.path, 0)
+            val core = CoreApi(transport, home.path, 0)
             core.ensureReady()
 
             val importer = Importer(core, home)
@@ -66,6 +65,14 @@ class CoreEndToEndTest {
 
             val settings = Settings(selectedNodeId = nodes.first().id, testUrl = target!!, delayTimeoutMs = 8000)
             val controller = CoreController(core, home)
+            // As the app does while disconnected: every delay test re-applies the profile first.
+            val rounds = (0 until 3).map { round ->
+                val applied = controller.apply(AppState(nodes = nodes, settings = settings))
+                val idle = withTimeout(60_000) { core.delayRun(applied.nameOf.values.toList(), target, 8000, 4).toList() }
+                println("e2e: idle delay round $round: $idle")
+                idle.filter { it.value > 0 }.map { it.proxy }.toSet()
+            }
+            assertTrue("idle delays: $rounds", rounds.first().isNotEmpty() && rounds.all { it == rounds.first() })
             val profile = controller.apply(AppState(nodes = nodes, settings = settings))
             core.startEngine()
             val logs = launch(Dispatchers.IO) { core.watchLogs("debug").collect { println("e2e: core ${it.level} ${it.text}") } }

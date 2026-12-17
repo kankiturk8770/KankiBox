@@ -3,7 +3,7 @@ package app.kankibox.app
 import app.kankibox.core.CoreApi
 import app.kankibox.core.CoreCallException
 import app.kankibox.core.CoreUnavailableException
-import app.kankibox.core.resubscribing
+import app.kankibox.core.StreamResyncException
 import app.kankibox.store.StateStore
 import app.kankibox.vpn.CoreController
 import app.kankibox.vpn.VpnState
@@ -50,8 +50,8 @@ class Delays(
             val idOf = profile.nameOf.entries.associate { (id, name) -> name to id }
             val names = wanted.mapNotNull { profile.nameOf[it.id] }
             val settings = state.settings
+            // A run is finite: its errors are reported to the user, never retried or swallowed.
             core.delayRun(names, settings.testUrl, settings.delayTimeoutMs.toLong(), CONCURRENCY)
-                .resubscribing("delay")
                 .collect { result ->
                     val id = idOf[result.proxy] ?: return@collect
                     val delay = when {
@@ -65,6 +65,8 @@ class Delays(
         } catch (error: CoreCallException) {
             error.message
         } catch (error: CoreUnavailableException) {
+            error.message
+        } catch (error: StreamResyncException) {
             error.message
         } finally {
             // Anything the core never answered for is a failure, not an endless spinner.

@@ -6,7 +6,6 @@ import android.content.Context
 import android.os.Build
 import app.kankibox.core.CoreApi
 import app.kankibox.core.NativeTransport
-import app.kankibox.core.RpcClient
 import app.kankibox.importer.Importer
 import app.kankibox.importer.SubscriptionFetcher
 import app.kankibox.store.KeystoreSealer
@@ -27,7 +26,7 @@ class AppGraph(context: Context) {
     val home = File(context.filesDir, "core")
     val store = StateStore(File(context.filesDir, "state.bin"), KeystoreSealer(), Dispatchers.IO)
     val library = Library(store)
-    val core = CoreApi(RpcClient(NativeTransport), home.path, Build.VERSION.SDK_INT)
+    val core = CoreApi(NativeTransport, home.path, Build.VERSION.SDK_INT)
     val controller = CoreController(core, home)
     val importer = Importer(core, home)
     val subscriptions = Subscriptions(library, importer, SubscriptionFetcher(USER_AGENT))

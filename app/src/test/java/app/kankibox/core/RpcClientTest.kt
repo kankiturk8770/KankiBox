@@ -17,6 +17,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RpcClientTest {
+    /**
+     * Concord refuses every call on a connection that did not start with `core.hello`. After the
+     * core closed a session, the app used to send its next calls (the second ping, connect) on a
+     * new session without the handshake, and every one of them failed.
+     */
+    @Test
+    fun `a session the core closed is replaced by one that starts with the handshake`() = runBlocking {
+        var greeted = 0
+        val fake = FakeCore { method, id, _ ->
+            when (method) {
+                "core.hello" -> { greeted = opened; listOf(FakeCore.result(id, buildJsonObject { put("protocol", 1) })) }
+                else -> if (greeted != opened) {
+                    listOf(FakeCore.error(id, -32600, "core.hello must be the first call on a connection"))
+                } else {
+                    listOf(FakeCore.result(id, JsonObject(emptyMap())))
+                }
+            }
+        }
+        val core = CoreApi(fake, "/home", 34)
+        core.select("PROXY", "a")
+        fake.receiver!!.onClosed()
+
+        core.select("PROXY", "b")
+        core.select("PROXY", "c")
+
+        assertEquals(2, fake.opened)
+        assertEquals(listOf("core.hello", "core.init", "proxy.select", "core.hello", "core.init", "proxy.select", "proxy.select"), fake.methods())
+    }
+
     @Test
     fun `a call returns its result and an error answer becomes a typed exception`() = runBlocking {
         val core = FakeCore { method, id, _ ->
@@ -65,6 +94,7 @@ class RpcClientTest {
     @Test
     fun `a delay run finishes at its done event though the core sends no end mark`() = runBlocking {
         val core = FakeCore { method, id, _ ->
+            FakeCore.handshake(method, id)?.let { return@FakeCore it }
             if (method != "delay.run") return@FakeCore emptyList()
             val result = { name: String, value: Int ->
                 buildJsonObject { put("type", "result"); put("name", name); put("url", "u"); put("value", value) }
@@ -75,7 +105,7 @@ class RpcClientTest {
                 FakeCore.event(5, "2", listOf(buildJsonObject { put("type", "done") })),
             )
         }
-        val results = withTimeout(5_000) { CoreApi(RpcClient(core), "/unused", 34).delayRun(listOf("a", "b"), "u", 1000, 2).toList() }
+        val results = withTimeout(5_000) { CoreApi(core, "/unused", 34).delayRun(listOf("a", "b"), "u", 1000, 2).toList() }
         assertEquals(listOf(DelayResult("a", 120), DelayResult("b", -1)), results)
         assertEquals("\$/cancel", core.methods().last())
     }

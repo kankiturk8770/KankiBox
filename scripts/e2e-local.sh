@@ -41,7 +41,8 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 
 uuid="$("$xray" uuid)"
 reality="$("$xray" x25519)"
 reality_private="$(awk -F': ' '/^PrivateKey/ {print $2}' <<< "$reality")"
-reality_public="$(awk -F': ' '/PublicKey/ {print $2}' <<< "$reality")"
+# Xray 25.10 names the public key "Password"; earlier releases "PublicKey".
+reality_public="$(awk -F': ' '/^(PublicKey|Password)/ {print $2}' <<< "$reality")"
 short_id="$(openssl rand -hex 8)"
 wg_server="$("$xray" wg)"
 wg_client="$("$xray" wg)"

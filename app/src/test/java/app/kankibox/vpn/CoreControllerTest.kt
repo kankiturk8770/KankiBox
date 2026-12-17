@@ -2,7 +2,6 @@ package app.kankibox.vpn
 
 import app.kankibox.core.CoreApi
 import app.kankibox.core.FakeCore
-import app.kankibox.core.RpcClient
 import app.kankibox.store.AppState
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
@@ -43,7 +42,7 @@ class CoreControllerTest {
                 else -> listOf(FakeCore.error(id, -32601, "no method"))
             }
         }
-        val controller = CoreController(CoreApi(RpcClient(fake), home.path, 34), home)
+        val controller = CoreController(CoreApi(fake, home.path, 34), home)
 
         val profile = controller.apply(AppState())
 

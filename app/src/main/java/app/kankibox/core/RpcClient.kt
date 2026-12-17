@@ -5,6 +5,8 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -39,18 +41,35 @@ object NativeTransport : FrameTransport {
 }
 
 /**
+ * The calls a session must answer before any other: Concord refuses every request on a connection
+ * whose first call was not `core.hello`. Run with the new session's own [call].
+ */
+fun interface Handshake {
+    suspend fun run(call: suspend (method: String, params: JsonObject?) -> JsonElement)
+}
+
+/**
  * A JSON-RPC 2.0 client of Concord's control API (schema/api.json): unary calls with a deadline,
  * and streams with credit (`$/credit`) and cancellation (`$/cancel`). One session at a time; a
- * session the core closes is opened again by the next call.
+ * session the core closes is opened again by the next call, and every session opened runs
+ * [handshake] before anything else is sent on it.
  */
-class RpcClient(private val transport: FrameTransport) {
+class RpcClient(private val transport: FrameTransport, private val handshake: Handshake = Handshake {}) {
     private val lock = Any()
+    private val opening = Mutex()
     private var session: Session? = null
     private val nextId = AtomicLong(1)
 
     /** Calls [method] and returns its `result`; throws [CoreCallException] for an error answer. */
-    suspend fun call(method: String, params: JsonObject? = null, timeoutMs: Long = DEFAULT_TIMEOUT_MS): JsonElement {
-        val current = session()
+    suspend fun call(method: String, params: JsonObject? = null, timeoutMs: Long = DEFAULT_TIMEOUT_MS): JsonElement =
+        callOn(session(), method, params, timeoutMs)
+
+    /** Opens a session and runs the handshake now, so a core that cannot start fails here. */
+    suspend fun connect() {
+        session()
+    }
+
+    private suspend fun callOn(current: Session, method: String, params: JsonObject?, timeoutMs: Long): JsonElement {
         val id = nextId.getAndIncrement()
         val reply = CompletableDeferred<JsonElement>()
         current.pending[id] = Pending(method, reply, null)
@@ -109,8 +128,19 @@ class RpcClient(private val transport: FrameTransport) {
         closing.close()
     }
 
-    private fun session(): Session = synchronized(lock) {
-        session?.takeIf { it.open } ?: Session(transport).also { session = it }
+    private fun live(): Session? = synchronized(lock) { session?.takeIf { it.open } }
+
+    /** The open session, or a new one that has completed [handshake]; one opening at a time. */
+    private suspend fun session(): Session = live() ?: opening.withLock {
+        live() ?: Session(transport).also { fresh ->
+            try {
+                handshake.run { method, params -> callOn(fresh, method, params, DEFAULT_TIMEOUT_MS) }
+            } catch (error: Throwable) {
+                fresh.close()
+                throw error
+            }
+            synchronized(lock) { session = fresh }
+        }
     }
 
     private fun request(id: Long, method: String, params: JsonObject?): ByteArray =

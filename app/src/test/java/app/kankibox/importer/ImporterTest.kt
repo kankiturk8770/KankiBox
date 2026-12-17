@@ -3,7 +3,6 @@ package app.kankibox.importer
 import app.kankibox.Samples
 import app.kankibox.core.CoreApi
 import app.kankibox.core.FakeCore
-import app.kankibox.core.RpcClient
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.boolean
@@ -63,7 +62,7 @@ class ImporterTest {
                 else -> listOf(FakeCore.error(id, -32601, "no method"))
             }
         }
-        return fake to Importer(CoreApi(RpcClient(fake), home.path, 34), home)
+        return fake to Importer(CoreApi(fake, home.path, 34), home)
     }
 
     @Test
