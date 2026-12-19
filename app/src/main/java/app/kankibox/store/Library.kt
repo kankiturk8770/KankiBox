@@ -70,15 +70,17 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
 
     /**
      * Replaces a subscription's servers with a fresh download. A server that is still there keeps
-     * its id, so the selected server stays selected across updates.
+     * its id, so the selected server stays selected across updates. Each old server is matched at
+     * most once: panels often list several servers with the same name, host and port, and every
+     * one of them must keep an id of its own.
      */
     suspend fun refreshed(id: String, fetched: FetchedSubscription, imported: List<Imported>) {
         val time = now()
         store.update { state ->
-            val old = state.nodes.filter { it.group == id }.associateBy(::identity)
+            val old = state.nodes.filter { it.group == id }.groupBy(::identity).mapValues { (_, nodes) -> ArrayDeque(nodes) }
             val fresh = imported.map { (proxy, link) ->
                 val name = proxy.text("name").orEmpty()
-                val match = old[identity(proxy, name)]
+                val match = old[identity(proxy, name)]?.removeFirstOrNull()
                 Node(match?.id ?: newId(), name, proxy, id, match?.addedAt ?: time, link)
             }
             val nodes = state.nodes.filterNot { it.group == id } + fresh

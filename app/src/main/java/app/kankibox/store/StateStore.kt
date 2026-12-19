@@ -47,23 +47,35 @@ class StateStore(private val file: File, private val sealer: Sealer, private val
     private suspend fun commit(transform: (AppState) -> AppState): AppState {
         val next = transform(current.value)
         if (next != current.value) {
-            withContext(io) { file.writeAtomically(sealer.seal(CoreJson.encodeToString(AppState.serializer(), next).toByteArray())) }
+            withContext(io) { write(next) }
             current.value = next
         }
         return next
     }
 
+    private fun write(state: AppState) {
+        file.writeAtomically(sealer.seal(CoreJson.encodeToString(AppState.serializer(), state).toByteArray()))
+    }
+
     private fun read(): AppState {
         if (!file.exists()) return AppState()
-        return try {
+        val saved = try {
             CoreJson.decodeFromString(AppState.serializer(), sealer.open(file.readBytes()).decodeToString())
         } catch (error: GeneralSecurityException) {
-            setAside("cannot be decrypted", error)
+            return setAside("cannot be decrypted", error)
         } catch (error: SerializationException) {
-            setAside("is damaged", error)
+            return setAside("is damaged", error)
         } catch (error: IllegalArgumentException) {
-            setAside("is damaged", error)
+            return setAside("is damaged", error)
         }
+        // Older versions could give two servers of one subscription the same id; the profile the
+        // core runs then names a proxy twice and is refused. Repaired once, and saved.
+        val repaired = saved.withUniqueNodeIds()
+        if (repaired != saved) {
+            Log.w(TAG, "store: gave new ids to ${saved.nodes.size - saved.nodes.distinctBy { it.id }.size} servers that shared one")
+            write(repaired)
+        }
+        return repaired
     }
 
     /** Keeps the unreadable file for inspection and starts empty instead of failing every launch. */
