@@ -41,16 +41,22 @@ object NativeTransport : FrameTransport {
 /**
  * A JSON-RPC 2.0 client of Concord's control API (schema/api.json): unary calls with a deadline,
  * and streams with credit (`$/credit`) and cancellation (`$/cancel`). One session at a time; a
- * session the core closes is opened again by the next call.
+ * session the core closes is opened again by the next call, with a new [sessionNumber]. The core
+ * keeps no handshake across sessions, so a caller that did one passes its number as `session`:
+ * the request then fails with [CoreUnavailableException] instead of reaching a newer session.
  */
 class RpcClient(private val transport: FrameTransport) {
     private val lock = Any()
     private var session: Session? = null
     private val nextId = AtomicLong(1)
+    private val sessions = AtomicLong(0)
+
+    /** The number of the open session, opening one when none is; a new number is a new session. */
+    fun sessionNumber(): Long = session().number
 
     /** Calls [method] and returns its `result`; throws [CoreCallException] for an error answer. */
-    suspend fun call(method: String, params: JsonObject? = null, timeoutMs: Long = DEFAULT_TIMEOUT_MS): JsonElement {
-        val current = session()
+    suspend fun call(method: String, params: JsonObject? = null, timeoutMs: Long = DEFAULT_TIMEOUT_MS, session: Long? = null): JsonElement {
+        val current = sessionFor(session)
         val id = nextId.getAndIncrement()
         val reply = CompletableDeferred<JsonElement>()
         current.pending[id] = Pending(method, reply, null)
@@ -69,8 +75,8 @@ class RpcClient(private val transport: FrameTransport) {
      * Subscribes to the stream [method]: emits its snapshot (when it has one) and then every event,
      * until the collector stops, which cancels the subscription.
      */
-    fun stream(method: String, params: JsonObject? = null): Flow<JsonElement> = flow {
-        val current = session()
+    fun stream(method: String, params: JsonObject? = null, session: Long? = null): Flow<JsonElement> = flow {
+        val current = sessionFor(session)
         val id = nextId.getAndIncrement()
         val state = StreamState(Channel(STREAM_BUFFER))
         val reply = CompletableDeferred<JsonElement>()
@@ -110,7 +116,14 @@ class RpcClient(private val transport: FrameTransport) {
     }
 
     private fun session(): Session = synchronized(lock) {
-        session?.takeIf { it.open } ?: Session(transport).also { session = it }
+        session?.takeIf { it.open } ?: Session(transport, sessions.incrementAndGet()).also { session = it }
+    }
+
+    /** The open session, which must be number [expected] when one is given. */
+    private fun sessionFor(expected: Long?): Session {
+        val current = session()
+        if (expected != null && current.number != expected) throw CoreUnavailableException("the core session was replaced")
+        return current
     }
 
     private fun request(id: Long, method: String, params: JsonObject?): ByteArray =
@@ -133,7 +146,7 @@ class RpcClient(private val transport: FrameTransport) {
 
     private class Pending(val method: String, val reply: CompletableDeferred<JsonElement>, val stream: StreamState?)
 
-    private class Session(private val transport: FrameTransport) : FrameReceiver {
+    private class Session(private val transport: FrameTransport, val number: Long) : FrameReceiver {
         val pending = ConcurrentHashMap<Long, Pending>()
         val streams = ConcurrentHashMap<Long, StreamState>()
 
@@ -237,11 +250,11 @@ class RpcClient(private val transport: FrameTransport) {
         }
     }
 
-    private companion object {
+    companion object {
         const val DEFAULT_TIMEOUT_MS = 30_000L
-        const val CREDIT = 4
-        const val STREAM_BUFFER = CREDIT + 2
-        const val TIMEOUT_CODE = -32015
+        private const val CREDIT = 4
+        private const val STREAM_BUFFER = CREDIT + 2
+        private const val TIMEOUT_CODE = -32015
     }
 }
 

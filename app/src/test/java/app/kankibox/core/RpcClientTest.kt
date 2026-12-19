@@ -65,6 +65,7 @@ class RpcClientTest {
     @Test
     fun `a delay run finishes at its done event though the core sends no end mark`() = runBlocking {
         val core = FakeCore { method, id, _ ->
+            FakeCore.handshake(method, id)?.let { return@FakeCore it }
             if (method != "delay.run") return@FakeCore emptyList()
             val result = { name: String, value: Int ->
                 buildJsonObject { put("type", "result"); put("name", name); put("url", "u"); put("value", value) }
