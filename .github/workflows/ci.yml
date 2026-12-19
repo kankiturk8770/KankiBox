@@ -65,6 +65,12 @@ jobs:
       - name: Build core
         run: ./scripts/build-core.sh
       - uses: gradle/actions/setup-gradle@v4
+      # One debug key per branch, so a newer test APK installs over the last one (and keeps its servers).
+      - name: Debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v1
       - name: Build, lint and test
         run: ./gradlew --no-daemon assembleDebug lintDebug testDebugUnitTest
       - name: Upload debug APK
