@@ -185,12 +185,15 @@ object XrayJson {
 
     /** Transport and TLS/REALITY of `streamSettings`, as Clash keys. */
     private fun JsonObjectBuilder.streamOpts(stream: JsonObject, sniKey: String, tlsDefault: Boolean = false) {
-        val network = when (val raw = stream.str("network")?.lowercase() ?: "tcp") {
+        val named = when (val raw = stream.str("network")?.lowercase() ?: "tcp") {
             "raw" -> "tcp"
             "splithttp" -> "xhttp"
             "http" -> "h2"
             else -> raw
         }
+        // TCP with the HTTP header disguise is the core's `http` network (Xray's `http` is h2, above).
+        val tcpHeader = (stream.objOf("rawSettings") ?: stream.objOf("tcpSettings"))?.objOf("header")
+        val network = if (named == "tcp" && tcpHeader?.str("type")?.lowercase() == "http") "http" else named
         if (network !in SUPPORTED_NETWORKS) throw ImportException("transport '$network' is not supported")
         if (network != "tcp") put("network", network)
         when (network) {
@@ -204,6 +207,20 @@ object XrayJson {
             }
             "grpc" -> putJsonObject("grpc-opts") {
                 stream.objOf("grpcSettings")?.str("serviceName")?.let { put("grpc-service-name", it) }
+            }
+            "http" -> putJsonObject("http-opts") {
+                val request = tcpHeader?.objOf("request")
+                request?.str("method")?.let { put("method", it) }
+                strings(request?.get("path")).takeIf { it.isNotEmpty() }?.let { paths ->
+                    putJsonArray("path") { paths.forEach { add(JsonPrimitive(it)) } }
+                }
+                request?.objOf("headers")?.let { headers ->
+                    putJsonObject("headers") {
+                        headers.forEach { (key, value) ->
+                            strings(value).takeIf { it.isNotEmpty() }?.let { values -> putJsonArray(key) { values.forEach { add(JsonPrimitive(it)) } } }
+                        }
+                    }
+                }
             }
             "h2" -> putJsonObject("h2-opts") {
                 val h2 = stream.objOf("httpSettings")
@@ -283,6 +300,6 @@ object XrayJson {
     private fun JsonObject.objOf(key: String): JsonObject? = this[key] as? JsonObject
 
     private val NON_PROXY = setOf("freedom", "blackhole", "dns", "loopback")
-    private val SUPPORTED_NETWORKS = setOf("tcp", "ws", "httpupgrade", "grpc", "h2", "xhttp")
+    private val SUPPORTED_NETWORKS = setOf("tcp", "http", "ws", "httpupgrade", "grpc", "h2", "xhttp")
     private const val MAX_ERROR = 200
 }

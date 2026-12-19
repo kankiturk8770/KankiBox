@@ -161,7 +161,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         graph.library.addNodes(result.proxies)
         say(
             if (result.skipped.isEmpty()) plural(R.plurals.imported_servers, result.proxies.size)
-            else plural(R.plurals.imported_servers_skipped, result.proxies.size, result.skipped.size),
+            else plural(R.plurals.imported_servers_skipped, result.proxies.size, result.skipped.size, result.skipped.first()),
         )
     }
 

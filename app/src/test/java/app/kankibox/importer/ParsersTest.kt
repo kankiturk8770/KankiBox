@@ -86,6 +86,25 @@ class ParsersTest {
     }
 
     @Test
+    fun `xray json tcp with the HTTP header disguise keeps its request path and Host`() {
+        val config = """
+            {"outbounds": [{"protocol": "vmess", "tag": "HTTP header",
+              "settings": {"vnext": [{"address": "192.0.2.60", "port": 80, "users": [{"id": "${Samples.UUID}", "security": "auto"}]}]},
+              "streamSettings": {"network": "raw", "rawSettings": {"header": {"type": "http", "request": {"version": "1.1", "method": "GET",
+                "path": ["/h"], "headers": {"Host": ["www.example.com", "cdn.example.com"], "Connection": "keep-alive"}}}}}}]}
+        """.trimIndent()
+        val proxy = XrayJson.parse(config).first.single()
+        assertEquals("http", proxy.str("network"))
+        val opts = proxy["http-opts"]!!.jsonObject
+        assertEquals("GET", opts["method"]!!.jsonPrimitive.content)
+        assertEquals(listOf("/h"), opts["path"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("www.example.com", "cdn.example.com"), opts["headers"]!!.jsonObject["Host"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("keep-alive"), opts["headers"]!!.jsonObject["Connection"]!!.jsonArray.map { it.jsonPrimitive.content })
+        // Plain TCP stays plain.
+        assertNull(XrayJson.parse(config.replace("\"type\": \"http\"", "\"type\": \"none\"")).first.single()["network"])
+    }
+
+    @Test
     fun `malformed xray json is a readable error`() {
         val error = assertThrows(ImportException::class.java) { XrayJson.parse("{\"outbounds\": [") }
         assertTrue(error.message!!.startsWith("JSON is malformed"))
@@ -118,15 +137,13 @@ class ParsersTest {
     }
 
     @Test
-    fun `allowInsecure of a VLESS link turns off certificate checks, only where the link asks`() {
-        val decoded = buildJsonObject { put("type", "vless"); put("server", "192.0.2.40"); put("port", "443"); put("tls", true) }
-        assertTrue(LinkFlags.apply(Samples.VLESS_INSECURE_LINK, decoded)["skip-cert-verify"]!!.jsonPrimitive.boolean)
-        assertTrue(LinkFlags.apply(Samples.VLESS_INSECURE_LINK.replace("allowInsecure=1", "insecure=true"), decoded)["skip-cert-verify"]!!.jsonPrimitive.boolean)
-        assertEquals(decoded, LinkFlags.apply(Samples.VLESS_INSECURE_LINK.replace("allowInsecure=1", "allowInsecure=0"), decoded))
-        // A flag inside the name is no flag, and plain-text servers have no certificate to skip.
-        assertEquals(decoded, LinkFlags.apply(Samples.VLESS_INSECURE_LINK.replace("allowInsecure=1", "x=1") + "&allowInsecure=1", decoded))
-        val plain = JsonObject(decoded - "tls")
-        assertEquals(plain, LinkFlags.apply(Samples.VLESS_INSECURE_LINK, plain))
+    fun `a link escape that is not valid percent-encoding is a readable error`() {
+        val masque = assertThrows(ImportException::class.java) { MasqueLink.parse(Samples.MASQUE_H2.replace("publickey=", "publickey=%zz")) }
+        assertTrue(masque.message!!.startsWith("MASQUE link is malformed"))
+        val wireguard = assertThrows(ImportException::class.java) { WireGuardLink.parse(Samples.WIREGUARD_LINK.replace("publickey=", "publickey=%zz")) }
+        assertTrue(wireguard.message!!.startsWith("WireGuard link is malformed"))
+        // A raw '%' in a name is kept as written.
+        assertEquals("WireGuard 50% off", WireGuardLink.parse(Samples.WIREGUARD_LINK.substringBefore('#') + "#WireGuard 50% off")["name"]!!.jsonPrimitive.content)
     }
 
     @Test

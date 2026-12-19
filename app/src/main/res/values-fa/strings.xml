@@ -190,7 +190,7 @@
         <item quantity="other">%1$d قانون</item>
     </plurals>
     <plurals name="imported_servers_skipped">
-        <item quantity="one">%1$d سرور اضافه شد؛ %2$d خط خوانده نشد</item>
-        <item quantity="other">%1$d سرور اضافه شد؛ %2$d خط خوانده نشد</item>
+        <item quantity="one">%1$d سرور اضافه شد؛ %2$d مورد کنار گذاشته شد (%3$s)</item>
+        <item quantity="other">%1$d سرور اضافه شد؛ %2$d مورد کنار گذاشته شد (%3$s)</item>
     </plurals>
 </resources>

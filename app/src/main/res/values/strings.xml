@@ -191,7 +191,7 @@
         <item quantity="other">%1$d rules</item>
     </plurals>
     <plurals name="imported_servers_skipped">
-        <item quantity="one">Added %1$d server; %2$d lines could not be read</item>
-        <item quantity="other">Added %1$d servers; %2$d lines could not be read</item>
+        <item quantity="one">Added %1$d server; %2$d left out (%3$s)</item>
+        <item quantity="other">Added %1$d servers; %2$d left out (%3$s)</item>
     </plurals>
 </resources>

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Runs CoreEndToEndTest against the real Concord core and local Xray servers on loopback:
-# VLESS REALITY (Vision and XHTTP), VLESS WS over a self-signed TLS (allowInsecure), VMess WS,
-# Trojan TLS, Shadowsocks 2022 and WireGuard (a .conf file and a v2rayNG wireguard:// link).
+# VLESS REALITY (Vision and XHTTP), VLESS WS over a self-signed TLS (allowInsecure), VLESS raw with
+# the HTTP header (a link and an Xray JSON file), VMess WS, VMess XHTTP (a v2rayN JSON link with no
+# name), Trojan TLS, Trojan REALITY, Trojan WS with a Host the server checks, Trojan XHTTP,
+# Shadowsocks 2022 and WireGuard (a .conf file, a v2rayNG wireguard:// link and an AmneziaVPN key).
 # Keys, UUIDs and the certificate are made fresh for every run; nothing secret is kept.
 #
 #   KB_XRAY_BIN=/path/to/xray KB_CONCORD_BIN=/path/to/concord ./scripts/e2e-local.sh
@@ -25,6 +27,7 @@ trap cleanup EXIT
 
 readonly HTTP_PORT=31080 VISION_PORT=31001 XHTTP_PORT=31002 VMESS_PORT=31003
 readonly TROJAN_PORT=31004 SS_PORT=31005 WG_PORT=31006 VLESS_TLS_PORT=31007
+readonly TROJAN_REALITY_PORT=31008 TROJAN_WS_PORT=31009 TROJAN_XHTTP_PORT=31010 VMESS_XHTTP_PORT=31011 VLESS_HTTP_PORT=31012
 # The page mimics a Cloudflare trace: the core's exit probe takes only a body naming a public
 # address, and the app reads the exit from `ip=` and `loc=` (a documentation address here).
 readonly EXIT_IP="203.0.113.7" EXIT_LOC="IR"
@@ -54,6 +57,9 @@ wg_client_public="$(awk -F': ' '/PublicKey/ {print $2}' <<< "$wg_client")"
 wg_link="$("$xray" wg)"
 wg_link_private="$(awk -F': ' '/^PrivateKey/ {print $2}' <<< "$wg_link")"
 wg_link_public="$(awk -F': ' '/PublicKey/ {print $2}' <<< "$wg_link")"
+wg_key="$("$xray" wg)"
+wg_key_private="$(awk -F': ' '/^PrivateKey/ {print $2}' <<< "$wg_key")"
+wg_key_public="$(awk -F': ' '/PublicKey/ {print $2}' <<< "$wg_key")"
 ss_password="$(openssl rand -base64 16)"
 trojan_password="$(openssl rand -hex 12)"
 
@@ -80,11 +86,28 @@ inbounds = [
     {"listen": "127.0.0.1", "port": $TROJAN_PORT, "protocol": "trojan",
      "settings": {"clients": [{"password": "$trojan_password"}]},
      "streamSettings": {"network": "tcp", "security": "tls", "tlsSettings": tls}},
+    {"listen": "127.0.0.1", "port": $TROJAN_REALITY_PORT, "protocol": "trojan",
+     "settings": {"clients": [{"password": "$trojan_password"}]},
+     "streamSettings": {"network": "tcp", "security": "reality", "realitySettings": reality}},
+    # The server checks the Host header: the link's host= must reach it.
+    {"listen": "127.0.0.1", "port": $TROJAN_WS_PORT, "protocol": "trojan",
+     "settings": {"clients": [{"password": "$trojan_password"}]},
+     "streamSettings": {"network": "ws", "wsSettings": {"path": "/tw", "host": "cdn.example.com"}, "security": "tls", "tlsSettings": tls}},
+    {"listen": "127.0.0.1", "port": $TROJAN_XHTTP_PORT, "protocol": "trojan",
+     "settings": {"clients": [{"password": "$trojan_password"}]},
+     "streamSettings": {"network": "xhttp", "xhttpSettings": {"path": "/tx", "mode": "auto"}, "security": "tls", "tlsSettings": tls}},
+    {"listen": "127.0.0.1", "port": $VMESS_XHTTP_PORT, "protocol": "vmess",
+     "settings": {"clients": [{"id": "$uuid"}]},
+     "streamSettings": {"network": "xhttp", "xhttpSettings": {"path": "/vx", "mode": "auto"}}},
+    {"listen": "127.0.0.1", "port": $VLESS_HTTP_PORT, "protocol": "vless",
+     "settings": {"clients": [{"id": "$uuid"}], "decryption": "none"},
+     "streamSettings": {"network": "raw", "rawSettings": {"header": {"type": "http", "request": {"path": ["/h"]}}}}},
     {"listen": "127.0.0.1", "port": $SS_PORT, "protocol": "shadowsocks",
      "settings": {"method": "2022-blake3-aes-128-gcm", "password": "$ss_password", "network": "tcp,udp"}},
     {"listen": "127.0.0.1", "port": $WG_PORT, "protocol": "wireguard",
      "settings": {"secretKey": "$wg_server_private", "peers": [{"publicKey": "$wg_client_public", "allowedIPs": ["10.9.0.2/32"]},
-                                                           {"publicKey": "$wg_link_public", "allowedIPs": ["10.9.0.3/32"]}], "mtu": 1420,
+                                                           {"publicKey": "$wg_link_public", "allowedIPs": ["10.9.0.3/32"]},
+                                                           {"publicKey": "$wg_key_public", "allowedIPs": ["10.9.0.4/32"]}], "mtu": 1420,
                   "noKernelTun": True}},
 ]
 json.dump({"log": {"loglevel": "warning"}, "inbounds": inbounds, "outbounds": [{"protocol": "freedom",
@@ -93,6 +116,8 @@ json.dump({"log": {"loglevel": "warning"}, "inbounds": inbounds, "outbounds": [{
 PY
 
 vmess_json="{\"v\":\"2\",\"ps\":\"VMess WS\",\"add\":\"127.0.0.1\",\"port\":\"$VMESS_PORT\",\"id\":\"$uuid\",\"aid\":\"0\",\"net\":\"ws\",\"path\":\"/vm\",\"type\":\"none\",\"host\":\"\",\"tls\":\"\"}"
+# No "ps" (the core drops such links), Xray's older "splithttp" name, and the mode where v2rayN keeps it.
+vmess_xhttp_json="{\"v\":\"2\",\"add\":\"127.0.0.1\",\"port\":\"$VMESS_XHTTP_PORT\",\"id\":\"$uuid\",\"aid\":\"0\",\"net\":\"splithttp\",\"path\":\"/vx\",\"type\":\"auto\",\"host\":\"\",\"tls\":\"\"}"
 ss_user="$(printf '%s' "2022-blake3-aes-128-gcm:$ss_password" | base64 -w0 | tr '+/' '-_' | tr -d '=')"
 {
   # The Vision link has no fp: the importer must add the browser fingerprint itself.
@@ -102,11 +127,36 @@ ss_user="$(printf '%s' "2022-blake3-aes-128-gcm:$ss_password" | base64 -w0 | tr 
   echo "vless://$uuid@127.0.0.1:$VLESS_TLS_PORT?encryption=none&security=tls&sni=test.example.com&allowInsecure=1&type=ws&path=%2Fvl#VLESS TLS insecure"
   echo "vmess://$(printf '%s' "$vmess_json" | base64 -w0)"
   echo "trojan://$trojan_password@127.0.0.1:$TROJAN_PORT?security=tls&sni=test.example.com&allowInsecure=1&type=tcp#Trojan"
+  echo "trojan://$trojan_password@127.0.0.1:$TROJAN_REALITY_PORT?security=reality&sni=test.example.com&pbk=$reality_public&sid=$short_id&type=tcp#Trojan REALITY"
+  echo "trojan://$trojan_password@127.0.0.1:$TROJAN_WS_PORT?security=tls&sni=test.example.com&insecure=1&type=ws&host=cdn.example.com&path=%2Ftw#Trojan WS"
+  echo "trojan://$trojan_password@127.0.0.1:$TROJAN_XHTTP_PORT?security=tls&sni=test.example.com&allowInsecure=1&type=xhttp&path=%2Ftx&mode=auto#Trojan XHTTP"
+  echo "vmess://$(printf '%s' "$vmess_xhttp_json" | base64 -w0)"
+  echo "vless://$uuid@127.0.0.1:$VLESS_HTTP_PORT?encryption=none&security=none&type=raw&headerType=http&path=%2Fh&host=www.example.com#VLESS HTTP header"
   echo "ss://$ss_user@127.0.0.1:$SS_PORT#SS2022"
   key="$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$wg_link_private")"
   peer="$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$wg_server_public")"
   echo "wireguard://$key@127.0.0.1:$WG_PORT?address=10.9.0.3%2F32&publickey=$peer&mtu=1420#WG link"
 } > "$work/inputs/links.txt"
+cat > "$work/inputs/xray-http.json" << JSON
+{"remarks": "Xray HTTP header", "outbounds": [{"protocol": "vless", "tag": "proxy",
+  "settings": {"vnext": [{"address": "127.0.0.1", "port": $VLESS_HTTP_PORT, "users": [{"id": "$uuid", "encryption": "none"}]}]},
+  "streamSettings": {"network": "tcp", "tcpSettings": {"header": {"type": "http", "request": {"method": "GET", "path": ["/h"],
+    "headers": {"Host": ["www.example.com"]}}}}}}, {"protocol": "freedom", "tag": "direct"}]}
+JSON
+# An AmneziaVPN key as its app shares one: qCompress (big-endian length + zlib) of the server JSON, base64url.
+python3 -I - "$work/inputs/amnezia.txt" "$wg_key_private" "$wg_server_public" "$WG_PORT" << 'PY'
+import base64, json, struct, sys, zlib
+out, private, peer, port = sys.argv[1:]
+conf = (f"[Interface]\nAddress = 10.9.0.4/32\nDNS = $PRIMARY_DNS, $SECONDARY_DNS\nPrivateKey = {private}\nMTU = 1420\n"
+        f"Jc = 0\nJmin = 0\nJmax = 0\nS1 = 0\nS2 = 0\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\n\n"
+        f"[Peer]\nPublicKey = {peer}\nAllowedIPs = 0.0.0.0/0\nEndpoint = 127.0.0.1:{port}\nPersistentKeepalive = 25\n")
+last = json.dumps({"config": conf, "hostName": "127.0.0.1", "port": int(port)})
+server = {"containers": [{"container": "amnezia-awg", "awg": {"last_config": last, "port": port, "transport_proto": "udp"}}],
+          "defaultContainer": "amnezia-awg", "description": "Amnezia key", "dns1": "1.1.1.1", "dns2": "1.0.0.1", "hostName": "127.0.0.1"}
+data = json.dumps(server).encode()
+key = base64.urlsafe_b64encode(struct.pack(">I", len(data)) + zlib.compress(data)).decode().rstrip("=")
+open(out, "w").write("vpn://" + key + "\n")
+PY
 cat > "$work/inputs/wireguard.conf" << CONF
 [Interface]
 PrivateKey = $wg_client_private

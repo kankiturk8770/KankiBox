@@ -17,6 +17,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -145,6 +146,18 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
     suspend fun convertSubscription(path: String): List<JsonObject> {
         val result = call("convert.subscription", buildJsonObject { putJsonObject("profile") { put("path", path) } })
         return result.jsonObject["proxies"]?.jsonArray.orEmpty().mapNotNull { it as? JsonObject }
+    }
+
+    /** Checks [proxies] as the engine will parse them; returns why it cannot run each one it cannot, by index. */
+    suspend fun validateProxies(proxies: List<JsonObject>): Map<Int, String> {
+        if (proxies.isEmpty()) return emptyMap()
+        val result = call("validate.proxies", buildJsonObject { put("proxies", JsonArray(proxies)) })
+        return result.jsonObject["issues"]?.jsonArray.orEmpty().mapNotNull { issue ->
+            val entry = issue as? JsonObject ?: return@mapNotNull null
+            val index = entry["index"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+            val message = entry["message"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            index to message
+        }.toMap()
     }
 
     suspend fun validate(path: String): List<String> {

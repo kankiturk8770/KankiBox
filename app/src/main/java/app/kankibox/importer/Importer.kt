@@ -4,6 +4,8 @@ import app.kankibox.core.CoreApi
 import app.kankibox.core.CoreCallException
 import app.kankibox.core.CoreUnavailableException
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 /** One imported server: its proxy map and, when it came from one, the share link to give back. */
@@ -15,10 +17,11 @@ data class ImportResult(val proxies: List<Imported>, val skipped: List<String>)
 /**
  * Turns anything a user pastes, scans, opens or subscribes to into proxies:
  * - WireGuard / AmneziaWG `.conf` files and Xray JSON configs are read here;
- * - `masque://` and `wireguard://` links are read here (the core has no reader for them);
+ * - `masque://` and `wireguard://` links and AmneziaVPN `vpn://` keys are read here (the core has
+ *   no reader for them);
  * - every other share link, base64 subscription body and Clash YAML goes to the core, which reads
- *   them exactly as it will run them.
- * Every proxy then gets [Hardening].
+ *   them exactly as it will run them; [LinkGaps] adds back what its link readers drop.
+ * Every proxy then gets [Hardening], and the ones the core cannot run are left out with why.
  */
 /** [home] is the core's home directory: files the core reads must be inside it. */
 class Importer(private val core: CoreApi, private val home: File) {
@@ -31,23 +34,38 @@ class Importer(private val core: CoreApi, private val home: File) {
             XrayJson.isXray(text) -> XrayJson.parse(text).let { (proxies, skipped) -> ImportResult(proxies.map(::Imported), skipped) }
             else -> fromLinksOrProfile(ShareText.decodeBase64Body(text) ?: text)
         }
-        if (result.proxies.isEmpty()) {
-            val reason = result.skipped.firstOrNull() ?: "no server link, config file or subscription was found"
+        val runnable = runnable(result.proxies.map { it.copy(proxy = Hardening.apply(it.proxy)) }, result.skipped)
+        if (runnable.proxies.isEmpty()) {
+            val reason = runnable.skipped.firstOrNull() ?: "no server link, config file or subscription was found"
             throw ImportException("Nothing could be imported: $reason")
         }
-        return result.copy(proxies = result.proxies.map { it.copy(proxy = Hardening.apply(it.proxy)) })
+        return runnable
+    }
+
+    /** Leaves out every proxy the core cannot carry traffic for, with why, so no imported server is dead on arrival. */
+    private suspend fun runnable(proxies: List<Imported>, skipped: List<String>): ImportResult {
+        val issues = coreRead { core.validateProxies(proxies.map { it.proxy }) }
+        val notes = skipped.toMutableList()
+        val kept = proxies.filterIndexed { index, item ->
+            val problem = Transports.problem(item.proxy) ?: issues[index] ?: return@filterIndexed true
+            notes += "${item.proxy["name"]?.jsonPrimitive?.contentOrNull.orEmpty()}: $problem"
+            false
+        }
+        return ImportResult(kept, notes)
     }
 
     private suspend fun fromLinksOrProfile(text: String): ImportResult {
         val lines = ShareText.lines(text)
         val skipped = mutableListOf<String>()
-        val proxies = lines.mapNotNull { line ->
-            val reader = APP_READERS.firstOrNull { it.accepts(line) } ?: return@mapNotNull null
+        val proxies = lines.flatMap { line ->
+            val reader = APP_READERS.firstOrNull { it.accepts(line) } ?: return@flatMap emptyList()
             try {
-                Imported(reader.parse(line), line)
+                val (read, notes) = reader.parse(line)
+                skipped += notes
+                read.map { Imported(it, line) }
             } catch (error: ImportException) {
                 skipped += error.message.orEmpty()
-                null
+                emptyList()
             }
         }.toMutableList()
         val rest = lines.filterNot { line -> APP_READERS.any { it.accepts(line) } }
@@ -57,10 +75,12 @@ class Importer(private val core: CoreApi, private val home: File) {
     }
 
     private suspend fun fromLinks(lines: List<String>, skipped: MutableList<String>): List<Imported> {
-        val decoded = coreRead { core.decodeLinks(lines) }
-        return lines.zip(decoded).mapNotNull { (line, proxy) ->
-            if (proxy == null && "://" in line) skipped += "Unsupported link: ${line.substringBefore("://")}://…"
-            proxy?.let { Imported(LinkFlags.apply(line, it), line) }
+        val prepared = lines.map(LinkGaps::prepare)
+        val decoded = coreRead { core.decodeLinks(prepared) }
+        return lines.indices.mapNotNull { index ->
+            val proxy = decoded.getOrNull(index)
+            if (proxy == null && "://" in lines[index]) skipped += "Unsupported link: ${lines[index].substringBefore("://")}://…"
+            proxy?.let { Imported(LinkGaps.complete(prepared[index], it), lines[index]) }
         }
     }
 
@@ -88,11 +108,15 @@ class Importer(private val core: CoreApi, private val home: File) {
     private fun looksLikeProfile(text: String): Boolean =
         text.lineSequence().any { line -> line.trimStart().startsWith("proxies:") || line.trimStart().startsWith("proxy-providers:") }
 
-    /** A link format the core has no reader for, read here instead. */
-    private class AppReader(val accepts: (String) -> Boolean, val parse: (String) -> JsonObject)
+    /** A link format the core has no reader for, read here instead: its proxies, and a note for each part left out. */
+    private class AppReader(val accepts: (String) -> Boolean, val parse: (String) -> Pair<List<JsonObject>, List<String>>)
 
     private companion object {
         const val SCRATCH = "import"
-        val APP_READERS = listOf(AppReader(MasqueLink::isLink, MasqueLink::parse), AppReader(WireGuardLink::isLink, WireGuardLink::parse))
+        val APP_READERS = listOf(
+            AppReader(MasqueLink::isLink) { listOf(MasqueLink.parse(it)) to emptyList() },
+            AppReader(WireGuardLink::isLink) { listOf(WireGuardLink.parse(it)) to emptyList() },
+            AppReader(AmneziaKey::isKey, AmneziaKey::parse),
+        )
     }
 }

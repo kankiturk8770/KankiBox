@@ -1,7 +1,6 @@
 package app.kankibox.importer
 
 import kotlinx.serialization.json.JsonObject
-import java.net.URLDecoder
 
 /**
  * `wireguard://` links in the format v2rayNG writes and reads (fmt/WireguardFmt.kt), which panels
@@ -11,6 +10,7 @@ import java.net.URLDecoder
  */
 object WireGuardLink {
     private val SCHEMES = listOf("wireguard://", "wg://")
+    private const val WHAT = "WireGuard"
 
     /** v2rayNG's address when a link names none. */
     private const val DEFAULT_ADDRESS = "172.16.0.2/32"
@@ -25,10 +25,10 @@ object WireGuardLink {
         val authority = withoutName.substringBefore('?').trimEnd('/')
         val at = authority.lastIndexOf('@')
         if (at <= 0) throw ImportException("WireGuard link has no private key")
-        val privateKey = decode(authority.substring(0, at))
+        val privateKey = LinkQuery.decode(authority.substring(0, at), WHAT)
         val endpoint = authority.substring(at + 1)
         if (endpoint.isEmpty()) throw ImportException("WireGuard link has no server")
-        val query = queryOf(withoutName.substringAfter('?', ""))
+        val query = LinkQuery.parse(withoutName.substringAfter('?', ""), WHAT)
         val publicKey = query["publickey"]?.takeIf { it.isNotEmpty() } ?: throw ImportException("WireGuard link has no server public key")
         val face = buildMap {
             put("privatekey", privateKey)
@@ -42,24 +42,7 @@ object WireGuardLink {
             query["reserved"]?.takeIf { it.isNotBlank() }?.let { put("reserved", it) }
             query["keepalive"]?.takeIf { it.isNotBlank() }?.let { put("persistentkeepalive", it) }
         }
-        val name = nameOf(body.substringAfter('#', "")).trim().ifEmpty { "WireGuard ${endpoint.substringBeforeLast(':')}" }
+        val name = LinkQuery.lenient(body.substringAfter('#', "")).trim().ifEmpty { "WireGuard ${endpoint.substringBeforeLast(':')}" }
         return WireGuardConf.proxy(face, peer, name)
-    }
-
-    private fun queryOf(raw: String): Map<String, String> =
-        raw.split('&').filter { '=' in it }.associate { pair -> pair.substringBefore('=').lowercase() to decode(pair.substringAfter('=')) }
-
-    /** Names are often written raw (`50% off`); one that is not valid percent-encoding is kept as written, as the core does. */
-    private fun nameOf(raw: String): String = try {
-        URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
-    } catch (notEncoded: IllegalArgumentException) {
-        raw
-    }
-
-    /** Percent-decoding that keeps a literal '+' of base64 keys. */
-    private fun decode(value: String): String = try {
-        URLDecoder.decode(value.replace("+", "%2B"), "UTF-8")
-    } catch (error: IllegalArgumentException) {
-        throw ImportException("WireGuard link is malformed: ${error.message}")
     }
 }
