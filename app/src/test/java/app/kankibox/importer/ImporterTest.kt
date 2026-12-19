@@ -79,6 +79,18 @@ class ImporterTest {
     }
 
     @Test
+    fun `a subscription with wireguard links keeps them, read without the core, next to core-read links`() = runBlocking {
+        val (fake, importer) = core(temp.root)
+        val body = java.util.Base64.getEncoder().encodeToString("${Samples.VLESS_LINK}\n${Samples.WIREGUARD_LINK}".toByteArray())
+        val result = importer.import(body)
+        assertEquals(listOf("wireguard", "vless"), result.proxies.map { it.proxy["type"]!!.jsonPrimitive.content })
+        assertEquals(Samples.WIREGUARD_LINK, result.proxies.first().link)
+        assertTrue(result.skipped.isEmpty())
+        val decoded = fake.sent.single { it["method"]!!.jsonPrimitive.content == "convert.decodeLinks" }
+        assertEquals(listOf(Samples.VLESS_LINK), decoded["params"]!!.jsonObject["lines"]!!.jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test
     fun `a base64 subscription body is decoded before reading its links`() = runBlocking {
         val (_, importer) = core(temp.root)
         val body = java.util.Base64.getEncoder().encodeToString("${Samples.VLESS_LINK}\n${Samples.HY2_LINK}".toByteArray())

@@ -1,5 +1,6 @@
 package app.kankibox.importer
 
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -13,6 +14,8 @@ import kotlinx.serialization.json.jsonPrimitive
  *   ClientHello does not look like Chrome and is blocked on filtered networks.
  * - REALITY always has a browser fingerprint (it cannot run without one).
  * - Protocols that relay UDP do so (games, calls, QUIC), as v2rayNG does.
+ * - ALPN lists hold no empty entry: VMess links carry `"alpn": ""`, which reads as `[""]`, and the
+ *   core's TLS refuses an empty protocol name at every connection.
  * - Every proxy has a readable, bounded name.
  */
 object Hardening {
@@ -26,6 +29,10 @@ object Hardening {
             if (out.text("client-fingerprint").isNullOrEmpty()) out["client-fingerprint"] = JsonPrimitive("chrome")
         }
         if (type in UDP_RELAY && out["udp"] == null) out["udp"] = JsonPrimitive(true)
+        (out["alpn"] as? JsonArray)?.let { alpn ->
+            val named = alpn.filterNot { (it as? JsonPrimitive)?.contentOrNull.isNullOrBlank() }
+            if (named.isEmpty()) out.remove("alpn") else out["alpn"] = JsonArray(named)
+        }
         out["name"] = JsonPrimitive(nameOf(out, type))
         return JsonObject(out)
     }

@@ -1,5 +1,6 @@
 package app.kankibox.profile
 
+import app.kankibox.importer.Hardening
 import app.kankibox.model.DnsMode
 import app.kankibox.model.Node
 import app.kankibox.model.RoutingMode
@@ -64,7 +65,8 @@ class RuntimeProfile private constructor(val json: JsonObject, val nameOf: Map<S
                 }
                 put("sniffer", sniffer(settings))
                 put("dns", dns(settings))
-                put("proxies", JsonArray(nodes.map { node -> JsonObject(node.proxy + ("name" to JsonPrimitive(names.getValue(node.id)))) }))
+                // Hardened again here, so servers saved before a hardening rule existed run with it too.
+                put("proxies", JsonArray(nodes.map { node -> JsonObject(Hardening.apply(node.proxy) + ("name" to JsonPrimitive(names.getValue(node.id)))) }))
                 put("proxy-groups", groups(proxyNames, settings))
                 putJsonArray("rules") { addStrings(rules(settings, geo)) }
             }

@@ -4,6 +4,7 @@ import app.kankibox.Samples
 import app.kankibox.importer.Hardening
 import app.kankibox.importer.MasqueLink
 import app.kankibox.importer.WireGuardConf
+import app.kankibox.importer.WireGuardLink
 import app.kankibox.importer.XrayJson
 import app.kankibox.model.DnsMode
 import app.kankibox.model.Node
@@ -11,6 +12,7 @@ import app.kankibox.model.RoutingMode
 import app.kankibox.model.Settings
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -36,6 +38,13 @@ class RuntimeProfileTest {
         Node("hy2", "Sweden", Hardening.apply(buildJsonObject {
             put("type", "hysteria2"); put("server", "203.0.113.6"); put("port", 8443); put("password", "secret"); put("sni", "www.example.com")
         })),
+        Node("wg", "Warp link", Hardening.apply(WireGuardLink.parse(Samples.WIREGUARD_LINK))),
+        // Saved by an older version, before hardening dropped the empty ALPN VMess links carry.
+        Node("vmess", "VMess", buildJsonObject {
+            put("type", "vmess"); put("server", "203.0.113.10"); put("port", "443"); put("uuid", Samples.UUID); put("alterId", "0")
+            put("cipher", "auto"); put("tls", true); put("network", "ws"); put("alpn", JsonArray(listOf(JsonPrimitive(""))))
+            putJsonObject("ws-opts") { put("path", "/vm") }
+        }),
         Node("trojan", "Trojan WS", Hardening.apply(buildJsonObject {
             put("type", "trojan"); put("server", "203.0.113.8"); put("port", 443); put("password", "p"); put("network", "ws")
             putJsonObject("ws-opts") { put("path", "/ws") }
@@ -98,6 +107,14 @@ class RuntimeProfileTest {
         // The check script runs without geo databases, so its copy drops the geo rules only.
         val rulesWithoutGeo = JsonArray(profile.json["rules"]!!.jsonArray.filterNot { it.jsonPrimitive.content.startsWith("GEO") })
         write("everything", JsonObject(profile.json + ("rules" to rulesWithoutGeo)))
+    }
+
+    @Test
+    fun `every proxy the core runs is hardened, also ones saved before a rule existed`() {
+        val profile = RuntimeProfile.build(Settings(), nodes, GeoFiles(false, false))
+        val vmess = profile.json["proxies"]!!.jsonArray.map { it.jsonObject }.single { it["type"]!!.jsonPrimitive.content == "vmess" }
+        assertNull(vmess["alpn"])
+        assertEquals("VMess", vmess["name"]!!.jsonPrimitive.content)
     }
 
     @Test

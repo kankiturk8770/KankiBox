@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -91,6 +92,52 @@ class ParsersTest {
     }
 
     @Test
+    fun `wireguard link in v2rayNG's format becomes the same proxy as a conf file`() {
+        val proxy = WireGuardLink.parse(Samples.WIREGUARD_LINK)
+        assertEquals("wireguard", proxy.str("type"))
+        assertEquals("\uD83C\uDDE9\uD83C\uDDEA Warp", proxy.str("name"))
+        assertEquals("192.0.2.30", proxy.str("server"))
+        assertEquals(2408L, proxy["port"]!!.jsonPrimitive.long)
+        assertEquals(Samples.PRIVATE_KEY, proxy.str("private-key"))
+        assertEquals(Samples.PUBLIC_KEY, proxy.str("public-key"))
+        assertEquals("172.16.0.2", proxy.str("ip"))
+        assertEquals("2606:4700:110::2", proxy.str("ipv6"))
+        assertEquals(listOf(12L, 34L, 56L), proxy["reserved"]!!.jsonArray.map { it.jsonPrimitive.long })
+        assertEquals(1280L, proxy["mtu"]!!.jsonPrimitive.long)
+        assertTrue(WireGuardLink.isLink("WG://x") && !WireGuardLink.isLink("vless://x"))
+    }
+
+    @Test
+    fun `wireguard link without a key, peer key or valid reserved is a readable error`() {
+        val noKey = assertThrows(ImportException::class.java) { WireGuardLink.parse("wireguard://192.0.2.30:2408?publickey=k") }
+        assertEquals("WireGuard link has no private key", noKey.message)
+        val noPeer = assertThrows(ImportException::class.java) { WireGuardLink.parse("wireguard://a@192.0.2.30:2408?address=10.0.0.2") }
+        assertEquals("WireGuard link has no server public key", noPeer.message)
+        assertThrows(ImportException::class.java) { WireGuardLink.parse("wireguard://a@192.0.2.30:2408?publickey=k&reserved=1,2") }
+        assertThrows(ImportException::class.java) { WireGuardLink.parse("wireguard://a@192.0.2.30?publickey=k") }
+    }
+
+    @Test
+    fun `allowInsecure of a VLESS link turns off certificate checks, only where the link asks`() {
+        val decoded = buildJsonObject { put("type", "vless"); put("server", "192.0.2.40"); put("port", "443"); put("tls", true) }
+        assertTrue(LinkFlags.apply(Samples.VLESS_INSECURE_LINK, decoded)["skip-cert-verify"]!!.jsonPrimitive.boolean)
+        assertTrue(LinkFlags.apply(Samples.VLESS_INSECURE_LINK.replace("allowInsecure=1", "insecure=true"), decoded)["skip-cert-verify"]!!.jsonPrimitive.boolean)
+        assertEquals(decoded, LinkFlags.apply(Samples.VLESS_INSECURE_LINK.replace("allowInsecure=1", "allowInsecure=0"), decoded))
+        // A flag inside the name is no flag, and plain-text servers have no certificate to skip.
+        assertEquals(decoded, LinkFlags.apply(Samples.VLESS_INSECURE_LINK.replace("allowInsecure=1", "x=1") + "&allowInsecure=1", decoded))
+        val plain = JsonObject(decoded - "tls")
+        assertEquals(plain, LinkFlags.apply(Samples.VLESS_INSECURE_LINK, plain))
+    }
+
+    @Test
+    fun `hardening drops empty ALPN entries that VMess links carry`() {
+        val vmess = buildJsonObject { put("type", "vmess"); put("tls", true); put("alpn", JsonArray(listOf(JsonPrimitive("")))) }
+        assertNull(Hardening.apply(vmess)["alpn"])
+        val mixed = JsonObject(vmess + ("alpn" to JsonArray(listOf(JsonPrimitive("h2"), JsonPrimitive(" "), JsonPrimitive("http/1.1")))))
+        assertEquals(listOf("h2", "http/1.1"), Hardening.apply(mixed)["alpn"]!!.jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test
     fun `hardening always turns on ML-KEM for REALITY and adds a fingerprint`() {
         val proxy = buildJsonObject {
             put("type", "vless")
@@ -157,5 +204,10 @@ class ParsersTest {
         assertEquals("udp", wg.transport)
         assertTrue(wg.supportsUdp)
         assertEquals(JsonArray(listOf(JsonPrimitive("0.0.0.0/0"), JsonPrimitive("::/0"))), wg.proxy["allowed-ips"])
+        // The core reads an HTTPUpgrade link as ws with the upgrade flag, as Clash writes it.
+        val upgrade = Node("3", "u", buildJsonObject {
+            put("type", "vless"); put("network", "ws"); putJsonObject("ws-opts") { put("path", "/up"); put("v2ray-http-upgrade", true) }
+        })
+        assertEquals("httpupgrade", upgrade.transport)
     }
 }

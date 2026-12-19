@@ -15,7 +15,7 @@ data class ImportResult(val proxies: List<Imported>, val skipped: List<String>)
 /**
  * Turns anything a user pastes, scans, opens or subscribes to into proxies:
  * - WireGuard / AmneziaWG `.conf` files and Xray JSON configs are read here;
- * - `masque://` links are read here (the core has no reader for them);
+ * - `masque://` and `wireguard://` links are read here (the core has no reader for them);
  * - every other share link, base64 subscription body and Clash YAML goes to the core, which reads
  *   them exactly as it will run them.
  * Every proxy then gets [Hardening].
@@ -40,17 +40,17 @@ class Importer(private val core: CoreApi, private val home: File) {
 
     private suspend fun fromLinksOrProfile(text: String): ImportResult {
         val lines = ShareText.lines(text)
-        val masque = lines.filter(MasqueLink::isLink)
         val skipped = mutableListOf<String>()
-        val proxies = masque.mapNotNull { line ->
+        val proxies = lines.mapNotNull { line ->
+            val reader = APP_READERS.firstOrNull { it.accepts(line) } ?: return@mapNotNull null
             try {
-                Imported(MasqueLink.parse(line), line)
+                Imported(reader.parse(line), line)
             } catch (error: ImportException) {
                 skipped += error.message.orEmpty()
                 null
             }
         }.toMutableList()
-        val rest = lines.filterNot(MasqueLink::isLink)
+        val rest = lines.filterNot { line -> APP_READERS.any { it.accepts(line) } }
         if (rest.isEmpty()) return ImportResult(proxies, skipped)
         proxies += if (looksLikeProfile(text)) fromProfile(text).map(::Imported) else fromLinks(rest, skipped)
         return ImportResult(proxies, skipped)
@@ -60,7 +60,7 @@ class Importer(private val core: CoreApi, private val home: File) {
         val decoded = coreRead { core.decodeLinks(lines) }
         return lines.zip(decoded).mapNotNull { (line, proxy) ->
             if (proxy == null && "://" in line) skipped += "Unsupported link: ${line.substringBefore("://")}://…"
-            proxy?.let { Imported(it, line) }
+            proxy?.let { Imported(LinkFlags.apply(line, it), line) }
         }
     }
 
@@ -88,7 +88,11 @@ class Importer(private val core: CoreApi, private val home: File) {
     private fun looksLikeProfile(text: String): Boolean =
         text.lineSequence().any { line -> line.trimStart().startsWith("proxies:") || line.trimStart().startsWith("proxy-providers:") }
 
+    /** A link format the core has no reader for, read here instead. */
+    private class AppReader(val accepts: (String) -> Boolean, val parse: (String) -> JsonObject)
+
     private companion object {
         const val SCRATCH = "import"
+        val APP_READERS = listOf(AppReader(MasqueLink::isLink, MasqueLink::parse), AppReader(WireGuardLink::isLink, WireGuardLink::parse))
     }
 }

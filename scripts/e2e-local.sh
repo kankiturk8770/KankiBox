@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs CoreEndToEndTest against the real Concord core and local Xray servers on loopback:
-# VLESS REALITY (Vision and XHTTP), VMess WS, Trojan TLS, Shadowsocks 2022 and WireGuard.
+# VLESS REALITY (Vision and XHTTP), VLESS WS over a self-signed TLS (allowInsecure), VMess WS,
+# Trojan TLS, Shadowsocks 2022 and WireGuard (a .conf file and a v2rayNG wireguard:// link).
 # Keys, UUIDs and the certificate are made fresh for every run; nothing secret is kept.
 #
 #   KB_XRAY_BIN=/path/to/xray KB_CONCORD_BIN=/path/to/concord ./scripts/e2e-local.sh
@@ -23,7 +24,7 @@ cleanup() {
 trap cleanup EXIT
 
 readonly HTTP_PORT=31080 VISION_PORT=31001 XHTTP_PORT=31002 VMESS_PORT=31003
-readonly TROJAN_PORT=31004 SS_PORT=31005 WG_PORT=31006
+readonly TROJAN_PORT=31004 SS_PORT=31005 WG_PORT=31006 VLESS_TLS_PORT=31007
 # The page mimics a Cloudflare trace: the core's exit probe takes only a body naming a public
 # address, and the app reads the exit from `ip=` and `loc=` (a documentation address here).
 readonly EXIT_IP="203.0.113.7" EXIT_LOC="IR"
@@ -49,6 +50,10 @@ wg_server_private="$(awk -F': ' '/^PrivateKey/ {print $2}' <<< "$wg_server")"
 wg_server_public="$(awk -F': ' '/PublicKey/ {print $2}' <<< "$wg_server")"
 wg_client_private="$(awk -F': ' '/^PrivateKey/ {print $2}' <<< "$wg_client")"
 wg_client_public="$(awk -F': ' '/PublicKey/ {print $2}' <<< "$wg_client")"
+# The wireguard:// link is a second peer: one key used from two sockets would fight over the endpoint.
+wg_link="$("$xray" wg)"
+wg_link_private="$(awk -F': ' '/^PrivateKey/ {print $2}' <<< "$wg_link")"
+wg_link_public="$(awk -F': ' '/PublicKey/ {print $2}' <<< "$wg_link")"
 ss_password="$(openssl rand -base64 16)"
 trojan_password="$(openssl rand -hex 12)"
 
@@ -66,6 +71,9 @@ inbounds = [
     {"listen": "127.0.0.1", "port": $XHTTP_PORT, "protocol": "vless",
      "settings": {"clients": [{"id": "$uuid"}], "decryption": "none"},
      "streamSettings": {"network": "xhttp", "xhttpSettings": {"path": "/x", "mode": "auto"}, "security": "reality", "realitySettings": reality}},
+    {"listen": "127.0.0.1", "port": $VLESS_TLS_PORT, "protocol": "vless",
+     "settings": {"clients": [{"id": "$uuid"}], "decryption": "none"},
+     "streamSettings": {"network": "ws", "wsSettings": {"path": "/vl"}, "security": "tls", "tlsSettings": tls}},
     {"listen": "127.0.0.1", "port": $VMESS_PORT, "protocol": "vmess",
      "settings": {"clients": [{"id": "$uuid"}]},
      "streamSettings": {"network": "ws", "wsSettings": {"path": "/vm"}}},
@@ -75,7 +83,8 @@ inbounds = [
     {"listen": "127.0.0.1", "port": $SS_PORT, "protocol": "shadowsocks",
      "settings": {"method": "2022-blake3-aes-128-gcm", "password": "$ss_password", "network": "tcp,udp"}},
     {"listen": "127.0.0.1", "port": $WG_PORT, "protocol": "wireguard",
-     "settings": {"secretKey": "$wg_server_private", "peers": [{"publicKey": "$wg_client_public", "allowedIPs": ["10.9.0.2/32"]}], "mtu": 1420,
+     "settings": {"secretKey": "$wg_server_private", "peers": [{"publicKey": "$wg_client_public", "allowedIPs": ["10.9.0.2/32"]},
+                                                           {"publicKey": "$wg_link_public", "allowedIPs": ["10.9.0.3/32"]}], "mtu": 1420,
                   "noKernelTun": True}},
 ]
 json.dump({"log": {"loglevel": "warning"}, "inbounds": inbounds, "outbounds": [{"protocol": "freedom",
@@ -89,9 +98,14 @@ ss_user="$(printf '%s' "2022-blake3-aes-128-gcm:$ss_password" | base64 -w0 | tr 
   # The Vision link has no fp: the importer must add the browser fingerprint itself.
   echo "vless://$uuid@127.0.0.1:$VISION_PORT?encryption=none&flow=xtls-rprx-vision&security=reality&sni=test.example.com&pbk=$reality_public&sid=$short_id&type=tcp#Vision"
   echo "vless://$uuid@127.0.0.1:$XHTTP_PORT?encryption=none&security=reality&sni=test.example.com&fp=chrome&pbk=$reality_public&sid=$short_id&type=xhttp&path=%2Fx&mode=auto#XHTTP"
+  # Self-signed: only allowInsecure=1 lets it connect, as in v2rayNG.
+  echo "vless://$uuid@127.0.0.1:$VLESS_TLS_PORT?encryption=none&security=tls&sni=test.example.com&allowInsecure=1&type=ws&path=%2Fvl#VLESS TLS insecure"
   echo "vmess://$(printf '%s' "$vmess_json" | base64 -w0)"
   echo "trojan://$trojan_password@127.0.0.1:$TROJAN_PORT?security=tls&sni=test.example.com&allowInsecure=1&type=tcp#Trojan"
   echo "ss://$ss_user@127.0.0.1:$SS_PORT#SS2022"
+  key="$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$wg_link_private")"
+  peer="$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$wg_server_public")"
+  echo "wireguard://$key@127.0.0.1:$WG_PORT?address=10.9.0.3%2F32&publickey=$peer&mtu=1420#WG link"
 } > "$work/inputs/links.txt"
 cat > "$work/inputs/wireguard.conf" << CONF
 [Interface]

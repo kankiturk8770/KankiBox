@@ -31,7 +31,10 @@ data class Node(
         get() = when (type) {
             "hysteria", "hysteria2", "tuic", "wireguard", "masque", "shadowquic" ->
                 if (type == "masque") proxy.text("network") ?: "h3" else "udp"
-            else -> proxy.text("network") ?: "tcp"
+            else -> when {
+                proxy.obj("ws-opts")?.get("v2ray-http-upgrade")?.jsonPrimitive?.booleanOrNull == true -> "httpupgrade"
+                else -> proxy.text("network") ?: "tcp"
+            }
         }
 
     /** tls, reality or none. */

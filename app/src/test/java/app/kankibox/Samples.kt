@@ -61,5 +61,12 @@ object Samples {
 
     const val VLESS_LINK = "vless://$UUID@203.0.113.5:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.example.com" +
         "&fp=chrome&pbk=q4gVYQ6rU5Bqz3x0uVx-6s3o2mN3m7lJdH0nqk0dYVc&sid=a1b2c3&type=tcp#Vision"
+    /** As v2rayNG writes it: the private key in the user part; base64 '=' and '/' partly left unescaped. */
+    const val WIREGUARD_LINK = "wireguard://ZtBkDu3P04mgijV9sloupUTyNV8H1DK3tWgvSmxzdN8=@192.0.2.30:2408?address=172.16.0.2%2F32%2C2606%3A4700%3A110%3A%3A2%2F128" +
+        "&reserved=12%2C34%2C56&publickey=HQO9O%2BvtvYAWHwmv35QmULvcxBV1HxChrCXP2p/OAw0%3D&mtu=1280#%F0%9F%87%A9%F0%9F%87%AA%20Warp"
+
+    /** What the core's `convert.decodeLinks` gives for a VLESS WS TLS link with `allowInsecure=1` (it drops the flag). */
+    const val VLESS_INSECURE_LINK = "vless://$UUID@192.0.2.40:443?encryption=none&security=tls&sni=cdn.example.com&allowInsecure=1&type=ws&path=%2F#Self-signed"
+
     const val HY2_LINK = "hysteria2://secret@203.0.113.6:8443?sni=www.example.com#HY2"
 }
