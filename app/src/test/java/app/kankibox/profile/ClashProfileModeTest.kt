@@ -125,6 +125,7 @@ class ClashProfileModeTest {
         assertEquals(listOf("DE 1", "NL 1"), members("♻️ Auto"))
         assertEquals(listOf("🇩🇪 Manual"), members("📺 Stream"))
         assertEquals("a group with nothing left rejects, never goes direct", listOf("REJECT"), members("🗑 Empty"))
+        assertEquals("global mode goes through the main group, not the core's DIRECT-first GLOBAL", listOf("🚀 Proxy"), members("GLOBAL"))
 
         val rules = rules(built)
         assertEquals("GEOSITE,category-ads-all,REJECT", rules[0])

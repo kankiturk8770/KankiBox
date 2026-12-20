@@ -4,8 +4,8 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
-import android.util.Log
 import app.kankibox.core.PlatformHost
+import app.kankibox.util.AppLog
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.UnknownHostException
@@ -28,10 +28,10 @@ class AndroidPlatformHost(
         return try {
             connectivity.getConnectionOwnerUid(protocol, from, to)
         } catch (error: SecurityException) {
-            Log.w(TAG, "vpn: connection owner lookup refused", error)
+            AppLog.w("vpn: connection owner lookup refused", error)
             UNKNOWN
         } catch (error: IllegalArgumentException) {
-            Log.w(TAG, "vpn: connection owner lookup rejected protocol $protocol", error)
+            AppLog.w("vpn: connection owner lookup rejected protocol $protocol", error)
             UNKNOWN
         }
     }
@@ -40,7 +40,6 @@ class AndroidPlatformHost(
         packageOf.getOrPut(uid) { packages.getPackagesForUid(uid)?.firstOrNull().orEmpty() }
 
     private companion object {
-        const val TAG = "KankiBox"
         const val UNKNOWN = -1
         val NUMERIC_HOST = Regex("^[0-9a-fA-F.:]*[.:][0-9a-fA-F.:]*(%[A-Za-z0-9_.-]+)?$")
 

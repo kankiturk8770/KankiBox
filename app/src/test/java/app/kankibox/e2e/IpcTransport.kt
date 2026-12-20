@@ -20,6 +20,10 @@ import javax.crypto.spec.SecretKeySpec
  * profile builder can be run against the real core on a development machine. It speaks the core's
  * host side (crates/ipc): listen on loopback, hand the core a session token on stdin, answer its
  * HMAC handshake, then exchange u32-LE length-prefixed JSON frames.
+ *
+ * The core runs from the filesystem root, not from [workDir] (where its log goes): in the app it
+ * runs inside the app's process, whose working directory is `/`, so a relative path the app hands
+ * it must fail here as it does on a phone.
  */
 class IpcTransport(private val binary: File, private val workDir: File) : FrameTransport, AutoCloseable {
     private var process: Process? = null
@@ -32,7 +36,7 @@ class IpcTransport(private val binary: File, private val workDir: File) : FrameT
         val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
         server.soTimeout = ACCEPT_TIMEOUT_MS
         val started = ProcessBuilder(binary.path, server.localPort.toString())
-            .directory(workDir)
+            .directory(File("/"))
             .redirectErrorStream(true)
             .redirectOutput(File(workDir, "core.log"))
             .start()

@@ -4,6 +4,7 @@ import app.kankibox.Samples
 import app.kankibox.importer.Hardening
 import app.kankibox.importer.MasqueLink
 import app.kankibox.importer.WireGuardConf
+import app.kankibox.importer.WireGuardLink
 import app.kankibox.importer.XrayJson
 import app.kankibox.model.DnsMode
 import app.kankibox.model.Node
@@ -12,6 +13,8 @@ import app.kankibox.model.Settings
 import app.kankibox.store.AppState
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -37,6 +40,13 @@ class RuntimeProfileTest {
         Node("hy2", "Sweden", Hardening.apply(buildJsonObject {
             put("type", "hysteria2"); put("server", "203.0.113.6"); put("port", 8443); put("password", "secret"); put("sni", "www.example.com")
         })),
+        Node("wg", "Warp link", Hardening.apply(WireGuardLink.parse(Samples.WIREGUARD_LINK))),
+        // Saved by an older version, before hardening dropped the empty ALPN VMess links carry.
+        Node("vmess", "VMess", buildJsonObject {
+            put("type", "vmess"); put("server", "203.0.113.10"); put("port", "443"); put("uuid", Samples.UUID); put("alterId", "0")
+            put("cipher", "auto"); put("tls", true); put("network", "ws"); put("alpn", JsonArray(listOf(JsonPrimitive(""))))
+            putJsonObject("ws-opts") { put("path", "/vm") }
+        }),
         Node("trojan", "Trojan WS", Hardening.apply(buildJsonObject {
             put("type", "trojan"); put("server", "203.0.113.8"); put("port", 443); put("password", "p"); put("network", "ws")
             putJsonObject("ws-opts") { put("path", "/ws") }
@@ -102,11 +112,50 @@ class RuntimeProfileTest {
     }
 
     @Test
+    fun `every proxy the core runs is hardened, also ones saved before a rule existed`() {
+        val profile = RuntimeProfile.build(Settings(), nodes, GeoFiles(false, false))
+        val vmess = profile.json["proxies"]!!.jsonArray.map { it.jsonObject }.single { it["type"]!!.jsonPrimitive.content == "vmess" }
+        assertNull(vmess["alpn"])
+        assertEquals("VMess", vmess["name"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun `an empty server list still builds a profile that routes direct`() {
         val profile = RuntimeProfile.build(Settings(), emptyList(), GeoFiles(false, false))
-        val group = profile.json["proxy-groups"]!!.jsonArray.single().jsonObject
-        assertEquals(listOf("DIRECT"), group["proxies"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("DIRECT"), members(profile, "PROXY"))
         assertFalse(profile.selection(AppState()).isNotEmpty())
         write("empty", profile)
     }
+
+    @Test
+    fun `global mode goes through PROXY, never the core's own GLOBAL that starts on DIRECT`() {
+        val settings = Settings(routing = RoutingMode.GLOBAL, selectedNodeId = "awg")
+        val profile = RuntimeProfile.build(settings, nodes, GeoFiles(false, false))
+        assertEquals(listOf("PROXY"), members(profile, "GLOBAL"))
+        val dns = profile.json["dns"]!!.jsonObject
+        // Remote DNS is reached through the tunnel as well, not dialed directly where DoH is blocked.
+        assertTrue(dns["respect-rules"]!!.jsonPrimitive.boolean)
+        assertEquals(settings.remoteDns, dns["nameserver"]!!.jsonArray.map { it.jsonPrimitive.content })
+        write("global", profile)
+    }
+
+    @Test
+    fun `direct mode resolves with the direct servers`() {
+        val settings = Settings(routing = RoutingMode.DIRECT)
+        val dns = RuntimeProfile.build(settings, nodes, GeoFiles(false, false)).json["dns"]!!.jsonObject
+        assertFalse(dns["respect-rules"]!!.jsonPrimitive.boolean)
+        assertEquals(settings.directDns, dns["nameserver"]!!.jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test
+    fun `with nothing selected the core runs the first server, as the app shows it`() {
+        val profile = RuntimeProfile.build(Settings(), nodes, GeoFiles(false, false))
+        assertEquals(mapOf("PROXY" to "Sweden"), profile.selection(AppState()))
+        assertEquals(mapOf("PROXY" to "Sweden"), profile.selection(AppState(settings = Settings(selectedNodeId = "deleted"))))
+        assertEquals("Turkey", profile.target("awg", auto = false))
+        assertEquals("AUTO", profile.target(null, auto = true))
+    }
+
+    private fun members(profile: RuntimeProfile, group: String) = profile.json["proxy-groups"]!!.jsonArray.map { it.jsonObject }
+        .single { it["name"]!!.jsonPrimitive.content == group }["proxies"]!!.jsonArray.map { it.jsonPrimitive.content }
 }

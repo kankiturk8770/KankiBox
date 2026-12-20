@@ -1,8 +1,10 @@
 name: Release
 
+# A `v*` tag publishes a GitHub release; running it by hand builds the same signed APKs as an artifact only.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -16,6 +18,22 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
+      # Without all three secrets the build would quietly produce an unsigned APK that cannot be installed.
+      - name: Check signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KB_KEYSTORE_BASE64 }}
+          KB_KEYSTORE_PASS: ${{ secrets.KB_KEYSTORE_PASS }}
+          KB_KEY_ALIAS: ${{ secrets.KB_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$KEYSTORE_BASE64" ]] || missing+=(KB_KEYSTORE_BASE64)
+          [[ -n "$KB_KEYSTORE_PASS" ]] || missing+=(KB_KEYSTORE_PASS)
+          [[ -n "$KB_KEY_ALIAS" ]] || missing+=(KB_KEY_ALIAS)
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Add the repository secrets ${missing[*]} (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -42,13 +60,22 @@ jobs:
           KB_KEYSTORE_PASS: ${{ secrets.KB_KEYSTORE_PASS }}
           KB_KEY_ALIAS: ${{ secrets.KB_KEY_ALIAS }}
         run: ./gradlew --no-daemon testReleaseUnitTest assembleRelease
-      - name: Checksums
+      - name: Verify signatures and checksums
         run: |
           set -euo pipefail
           mkdir -p dist
           cp app/build/outputs/apk/release/*.apk dist/
+          for apk in dist/*.apk; do "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"; done
           (cd dist && sha256sum ./*.apk > SHA256SUMS)
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: kankibox-release-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
       - name: Publish
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --title "KankiBox $GITHUB_REF_NAME" --generate-notes

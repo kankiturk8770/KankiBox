@@ -58,6 +58,12 @@ class ImporterTest {
                                         text.startsWith("hysteria2://") -> buildJsonArray {
                                             add(buildJsonObject { put("name", "HY2"); put("type", "hysteria2"); put("server", "203.0.113.6"); put("port", 8443) })
                                         }
+                                        text.startsWith("ss://") -> buildJsonArray {
+                                            add(buildJsonObject { put("name", "SS"); put("type", "ss"); put("server", "203.0.113.8"); put("port", 8388); put("cipher", "rc4") })
+                                        }
+                                        text.startsWith("trojan://") -> buildJsonArray {
+                                            add(buildJsonObject { put("name", "Trojan H2"); put("type", "trojan"); put("server", "203.0.113.9"); put("port", 443); put("network", "h2") })
+                                        }
                                         else -> JsonArray(emptyList())
                                     },
                                 )
@@ -66,10 +72,24 @@ class ImporterTest {
                     }),
                 )
                 "config.read" -> {
-                    val path = params!!["profile"]!!.jsonObject["path"]!!.jsonPrimitive.content
-                    onProfile(File(home, path))
+                    // As Concord does for a caller's file: opened as given, so a relative path would miss.
+                    val file = File(params!!["profile"]!!.jsonObject["path"]!!.jsonPrimitive.content)
+                    assertTrue("core paths must be absolute: $file", file.isAbsolute)
+                    onProfile(file)
                     listOf(FakeCore.result(id, buildJsonObject { put("config", config) }))
                 }
+                // As Concord answers it: an issue for each proxy its engine cannot parse (here, the rc4 cipher).
+                "validate.proxies" -> listOf(
+                    FakeCore.result(id, buildJsonObject {
+                        put("issues", buildJsonArray {
+                            params!!["proxies"]!!.jsonArray.forEachIndexed { index, proxy ->
+                                if (proxy.jsonObject["cipher"]?.jsonPrimitive?.content == "rc4") {
+                                    add(buildJsonObject { put("index", index); put("message", "ss: unsupported cipher rc4") })
+                                }
+                            }
+                        })
+                    }),
+                )
                 else -> listOf(FakeCore.error(id, -32601, "no method"))
             }
         }
@@ -87,6 +107,18 @@ class ImporterTest {
         assertEquals(listOf("Unsupported link: unknown://…"), result.skipped)
         val decoded = fake.sent.first { it["method"]!!.jsonPrimitive.content == "convert.decodeLinks" }
         assertEquals(3, decoded["params"]!!.jsonObject["lines"]!!.jsonArray.size)
+    }
+
+    @Test
+    fun `a subscription with wireguard links keeps them, read without the core, next to core-read links`() = runBlocking {
+        val (fake, importer) = core(temp.root)
+        val body = java.util.Base64.getEncoder().encodeToString("${Samples.VLESS_LINK}\n${Samples.WIREGUARD_LINK}".toByteArray())
+        val result = importer.import(body)
+        assertEquals(listOf("wireguard", "vless"), result.proxies.map { it.proxy["type"]!!.jsonPrimitive.content })
+        assertEquals(Samples.WIREGUARD_LINK, result.proxies.first().link)
+        assertTrue(result.skipped.isEmpty())
+        val decoded = fake.sent.single { it["method"]!!.jsonPrimitive.content == "convert.decodeLinks" }
+        assertEquals(listOf(Samples.VLESS_LINK), decoded["params"]!!.jsonObject["lines"]!!.jsonArray.map { it.jsonPrimitive.content })
     }
 
     @Test
@@ -122,6 +154,8 @@ class ImporterTest {
                 add(buildJsonObject { put("name", "Proxy"); put("type", "select"); put("proxies", buildJsonArray { add("Auto"); add(long); add("JP") }) })
                 add(buildJsonObject { put("name", "Auto"); put("type", "url-test"); put("proxies", buildJsonArray { add(long); add("JP") }) })
                 add(buildJsonObject { put("name", "Chain"); put("type", "relay"); put("proxies", buildJsonArray { add(long); add("JP") }) })
+                // The core's own name: global mode must keep going through the app's GLOBAL.
+                add(buildJsonObject { put("name", "GLOBAL"); put("type", "select"); put("proxies", buildJsonArray { add("DIRECT"); add("Proxy") }) })
             })
             put("rules", buildJsonArray { add("RULE-SET,ads,REJECT"); add("GEOIP,IR,DIRECT"); add("MATCH,Proxy") })
             putJsonObject("rule-providers") {
@@ -139,7 +173,8 @@ class ImporterTest {
         assertEquals(listOf("RULE-SET,ads,REJECT", "GEOIP,IR,DIRECT", "MATCH,Proxy"), profile.rules)
         assertEquals(setOf("ads"), profile.ruleProviders.keys)
         assertNull("the core keeps downloads in its own place", profile.ruleProviders.getValue("ads")["path"])
-        assertEquals("two providers and the relay group", 3, result.skipped.size)
+        assertEquals("two providers, the relay group and GLOBAL", 4, result.skipped.size)
+        assertTrue(result.skipped.any { it.startsWith("Group GLOBAL:") })
         // Hardening still runs on profile servers.
         assertEquals("true", result.proxies[1].proxy["udp"]!!.jsonPrimitive.content)
     }
@@ -162,6 +197,20 @@ class ImporterTest {
         assertEquals("wireguard", importer.import(Samples.AMNEZIA_CONF).proxies.single().proxy["type"]!!.jsonPrimitive.content)
         assertEquals("vless", importer.import(Samples.XRAY_REALITY_XHTTP).proxies.single().proxy["type"]!!.jsonPrimitive.content)
         assertTrue(fake.methods().none { it.startsWith("convert.") })
+    }
+
+    @Test
+    fun `servers the core cannot run are left out with why, and only those`() = runBlocking {
+        val (fake, importer) = core(temp.root)
+        val result = importer.import("${Samples.VLESS_LINK}\nss://x@203.0.113.8:8388#SS\ntrojan://p@203.0.113.9:443?type=h2#Trojan H2")
+        assertEquals(listOf("Vision"), result.proxies.map { it.proxy["name"]!!.jsonPrimitive.content })
+        assertEquals(listOf("SS: ss: unsupported cipher rc4", "Trojan H2: trojan over 'h2' is not supported by this core"), result.skipped)
+        // The core checks the hardened proxies, as they will run.
+        val checked = fake.sent.single { it["method"]!!.jsonPrimitive.content == "validate.proxies" }["params"]!!.jsonObject["proxies"]!!.jsonArray
+        assertTrue(checked[0].jsonObject["reality-opts"]!!.jsonObject["support-x25519mlkem768"]!!.jsonPrimitive.boolean)
+
+        val none = assertThrows(ImportException::class.java) { runBlocking { importer.import("ss://x@203.0.113.8:8388#SS") } }
+        assertEquals("Nothing could be imported: SS: ss: unsupported cipher rc4", none.message)
     }
 
     @Test

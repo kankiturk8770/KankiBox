@@ -22,7 +22,14 @@ object WireGuardConf {
         val peers = sections.filter { it.first == "peer" }.map { it.second }
         val peer = peers.firstOrNull() ?: throw ImportException("WireGuard file has no [Peer] section")
         if (peers.size > 1) throw ImportException("WireGuard files with more than one [Peer] are not supported")
+        return proxy(face, peer, fallbackName)
+    }
 
+    /**
+     * The proxy for one [Interface] ([face]) and its [Peer] ([peer]), keys lower-cased as in a
+     * `.conf` file and list values comma-separated. [WireGuardLink] builds its proxies here too.
+     */
+    internal fun proxy(face: Map<String, String>, peer: Map<String, String>, name: String): JsonObject {
         val privateKey = face["privatekey"] ?: throw ImportException("WireGuard [Interface] has no PrivateKey")
         val publicKey = peer["publickey"] ?: throw ImportException("WireGuard [Peer] has no PublicKey")
         val endpoint = peer["endpoint"] ?: throw ImportException("WireGuard [Peer] has no Endpoint")
@@ -34,7 +41,7 @@ object WireGuardConf {
         val allowed = list(peer["allowedips"]).ifEmpty { listOf("0.0.0.0/0", "::/0") }
 
         return buildJsonObject {
-            put("name", fallbackName)
+            put("name", name)
             put("type", "wireguard")
             put("server", host)
             put("port", port)

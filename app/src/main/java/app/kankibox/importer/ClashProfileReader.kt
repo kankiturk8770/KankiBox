@@ -33,9 +33,14 @@ object ClashProfileReader {
         val groups = (config["proxy-groups"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             .filter { group -> !group.text("name").isNullOrEmpty() }
             .filter { group ->
+                val name = group.text("name")
                 val known = group.text("type")?.lowercase() in GROUP_TYPES
-                if (!known) skipped += "Group ${group.text("name")}: ${group.text("type")} groups are not supported"
-                known
+                when {
+                    // GLOBAL and the rest are the core's own; the app builds GLOBAL over the main group.
+                    name in ClashProfile.BUILTINS -> skipped += "Group $name: the name is the core's own"
+                    !known -> skipped += "Group $name: ${group.text("type")} groups are not supported"
+                }
+                known && name !in ClashProfile.BUILTINS
             }
         val rules = strings(config["rules"])
         val subRules = (config["sub-rules"] as? JsonObject).orEmpty().mapValues { (_, value) -> strings(value) }

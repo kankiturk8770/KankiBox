@@ -37,10 +37,10 @@ KankiBox runs every protocol in a single in-process core, [Concord](https://gith
 - Smart routing for Iran: `.ir` and Iranian IPs direct, optional ad blocking, custom rules.
 - DNS: Fake-IP or real IP, DoH/DoT/DoQ remote DNS, direct DNS for Iranian domains, no DNS or IPv6 leaks.
 - Per-app routing, local HTTP/SOCKS proxy, LAN sharing, Quick Settings tile, Always-on VPN.
-- One-tap connection test on the home screen (delay, exit IP and country), live speed in the notification, core logs.
+- Tap the status bar to test the connection (real delay, exit IP and country); live speed in the notification, logs to copy or share.
 - Service check through the running connection: Google, YouTube Premium, ChatGPT, Gemini, Claude, GitHub, Netflix, Spotify, Discord and TikTok, with the region each one sees.
 - Servers and settings encrypted with the Android Keystore; no backups, no analytics, no ads.
-- AMOLED black glass design, Persian and English, right-to-left layout.
+- A server list like v2rayNG's: a tab per subscription, side menu and status bar; light, dark or system theme; Persian and English, right-to-left layout.
 
 ### Build
 
@@ -82,9 +82,9 @@ VLESS (با REALITY، Vision، XHTTP، WS، gRPC، H2، HTTPUpgrade)، VMess، T
 - مسیریابی هوشمند برای ایران: سایت‌ها و IPهای ایرانی مستقیم، مسدود کردن تبلیغات و قوانین دلخواه.
 - DNS با Fake-IP یا IP واقعی، DoH/DoT/DoQ، DNS مستقیم برای دامنه‌های ایرانی، بدون نشت DNS یا IPv6.
 - پروکسی برای برنامه‌های انتخابی، پروکسی محلی HTTP/SOCKS، اشتراک روی شبکه محلی، کاشی تنظیمات سریع و VPN همیشه روشن.
-- تست اتصال با یک لمس در صفحه اصلی (پینگ، IP و کشور خروجی)، سرعت زنده در اعلان و لاگ هسته.
+- تست اتصال با لمس نوار وضعیت (پینگ واقعی، IP و کشور خروجی)، سرعت زنده در اعلان و لاگ قابل کپی و اشتراک.
 - بررسی سرویس‌ها از همان اتصال: گوگل، یوتیوب پریمیوم، ChatGPT، Gemini، Claude، GitHub، نتفلیکس، اسپاتیفای، دیسکورد و تیک‌تاک، همراه با کشوری که هر سرویس می‌بیند.
 - سرورها و تنظیمات با Android Keystore رمز می‌شوند؛ بدون بکاپ ابری، بدون آمارگیری و بدون تبلیغ.
-- طراحی شیشه‌ای مشکی برای صفحه‌های AMOLED، فارسی و انگلیسی، راست‌چین.
+- فهرست سرورها مثل v2rayNG: یک زبانه برای هر ساب، منوی کناری و نوار وضعیت؛ تم روشن، تیره یا هماهنگ با سیستم؛ فارسی و انگلیسی، راست‌چین.
 
 </div>

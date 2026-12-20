@@ -65,6 +65,36 @@ class LibraryTest {
     }
 
     @Test
+    fun `servers sharing name, server and port keep distinct ids across refreshes`() = runBlocking {
+        val library = Library(store())
+        val sub = library.addSubscription("S", "https://panel.example.com/sub/x")
+        // Panels name several inbounds of one host alike; only their paths or keys differ.
+        val twins = listOf(Imported(proxy("DE")), Imported(proxy("DE")), Imported(proxy("DE", port = 8443)))
+        library.refreshed(sub.id, FetchedSubscription("", null, null, null), twins, null)
+        val first = library.state.value.nodes.map(Node::id)
+        assertEquals(3, first.toSet().size)
+
+        library.refreshed(sub.id, FetchedSubscription("", null, null, null), twins, null)
+        library.refreshed(sub.id, FetchedSubscription("", null, null, null), twins, null)
+        assertEquals(first, library.state.value.nodes.map(Node::id))
+    }
+
+    @Test
+    fun `a saved state with repeated ids is repaired on load`() = runBlocking {
+        val file = File(temp.root, "state.bin")
+        val node = Node("same", "DE", proxy("DE"))
+        val broken = AppState(nodes = listOf(node, node.copy(name = "DE 2"), node.copy(id = "other")), settings = app.kankibox.model.Settings(selectedNodeId = "same"))
+        file.writeBytes(sealer.seal(app.kankibox.core.CoreJson.encodeToString(AppState.serializer(), broken).toByteArray()))
+
+        val loaded = store(file).also { it.ensureLoaded() }.state.value
+        assertEquals(3, loaded.nodes.map(Node::id).toSet().size)
+        assertEquals(listOf("same", "other"), listOf(loaded.nodes[0].id, loaded.nodes[2].id))
+        assertEquals("same", loaded.settings.selectedNodeId)
+        // The repair is saved, so the next start reads the same ids.
+        assertEquals(loaded.nodes, store(file).also { it.ensureLoaded() }.state.value.nodes)
+    }
+
+    @Test
     fun `deleting the selected server selects another, deleting a subscription removes its servers`() = runBlocking {
         val library = Library(store())
         val manual = library.addNodes(listOf(Imported(proxy("M"))))
@@ -147,6 +177,23 @@ class LibraryTest {
         // A pick in a profile that is off changes nothing.
         library.pick(sub.id, "Proxy", "Pick")
         assertEquals(mapOf("Proxy" to "Auto"), library.state.value.subscriptions.single().picks)
+    }
+
+    @Test
+    fun `a first subscription selects its first server, as adding servers by hand does`() = runBlocking {
+        val library = Library(store())
+        val sub = library.addSubscription("S", "https://example.com/s")
+        library.refreshed(sub.id, FetchedSubscription("", null, null, null), listOf(Imported(proxy("S1")), Imported(proxy("S2"))), null)
+        val state = library.state.value
+        assertEquals(state.nodes.first().id, state.settings.selectedNodeId)
+    }
+
+    @Test
+    fun `a saved state with servers but no selection selects the first on load`() = runBlocking {
+        val file = File(temp.root, "state.bin")
+        val saved = AppState(nodes = listOf(Node("a", "A", proxy("A")), Node("b", "B", proxy("B"))))
+        file.writeBytes(sealer.seal(app.kankibox.core.CoreJson.encodeToString(AppState.serializer(), saved).toByteArray()))
+        assertEquals("a", store(file).also { it.ensureLoaded() }.state.value.settings.selectedNodeId)
     }
 
     @Test

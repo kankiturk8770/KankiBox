@@ -3,17 +3,22 @@ package app.kankibox.ui.screens
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -40,8 +45,7 @@ import androidx.core.graphics.drawable.toBitmap
 import app.kankibox.R
 import app.kankibox.model.PerAppMode
 import app.kankibox.ui.MainViewModel
-import app.kankibox.ui.components.PageBar
-import app.kankibox.ui.theme.Kanki
+import app.kankibox.ui.components.PageScaffold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -64,38 +68,39 @@ fun PerAppScreen(model: MainViewModel, onBack: () -> Unit) {
                 .sortedBy { it.label.lowercase() }
         }
     }
-    Column(Modifier.fillMaxSize()) {
-        PageBar(stringResource(R.string.per_app), onBack)
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            PerAppMode.entries.forEach { mode ->
-                FilterChip(settings.perAppMode == mode, { model.updateSettings { it.copy(perAppMode = mode) } }, { Text(stringResource(perAppLabel(mode))) }, Modifier.padding(end = 8.dp))
+    PageScaffold(stringResource(R.string.per_app), onBack) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                PerAppMode.entries.forEach { mode ->
+                    FilterChip(settings.perAppMode == mode, { model.updateSettings { it.copy(perAppMode = mode) } }, { Text(stringResource(perAppLabel(mode))) }, Modifier.padding(end = 8.dp))
+                }
             }
-        }
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text(stringResource(R.string.search)) })
-            Spacer(Modifier.width(8.dp))
-            FilterChip(showSystem, { showSystem = !showSystem }, { Text(stringResource(R.string.system_apps)) })
-        }
-        val list = apps
-        if (list == null) {
-            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(32.dp))
-            return@Column
-        }
-        val shown = list.filter { (showSystem || !it.system) && (query.isBlank() || it.label.contains(query, true) || it.packageName.contains(query, true)) }
-        val enabled = settings.perAppMode != PerAppMode.OFF
-        LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
-            items(shown, key = { it.packageName }) { entry ->
-                val checked = entry.packageName in settings.perAppPackages
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AppIcon(entry.packageName)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(entry.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(entry.packageName, style = MaterialTheme.typography.bodySmall, color = Kanki.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text(stringResource(R.string.search)) })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(showSystem, { showSystem = !showSystem }, { Text(stringResource(R.string.system_apps)) })
+            }
+            val list = apps
+            if (list == null) {
+                CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(32.dp))
+                return@Column
+            }
+            val shown = list.filter { (showSystem || !it.system) && (query.isBlank() || it.label.contains(query, true) || it.packageName.contains(query, true)) }
+            val enabled = settings.perAppMode != PerAppMode.OFF
+            LazyColumn(contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp)) {
+                items(shown, key = { it.packageName }) { entry ->
+                    val checked = entry.packageName in settings.perAppPackages
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AppIcon(entry.packageName)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(entry.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(entry.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Checkbox(checked, { on ->
+                            model.updateSettings { it.copy(perAppPackages = if (on) it.perAppPackages + entry.packageName else it.perAppPackages - entry.packageName) }
+                        }, enabled = enabled)
                     }
-                    Checkbox(checked, { on ->
-                        model.updateSettings { it.copy(perAppPackages = if (on) it.perAppPackages + entry.packageName else it.perAppPackages - entry.packageName) }
-                    }, enabled = enabled)
                 }
             }
         }
