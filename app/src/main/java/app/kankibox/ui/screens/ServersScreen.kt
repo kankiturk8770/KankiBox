@@ -1,8 +1,5 @@
 package app.kankibox.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,16 +24,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,8 +42,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -55,20 +55,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.kankibox.R
 import app.kankibox.app.Delay
 import app.kankibox.model.Node
+import app.kankibox.ui.Clipboard
 import app.kankibox.ui.MainViewModel
 import app.kankibox.ui.Page
 import app.kankibox.ui.components.DelayBadge
@@ -78,6 +83,9 @@ import app.kankibox.ui.components.QrImage
 import app.kankibox.ui.theme.Kanki
 
 private enum class Sort(val label: Int) { ADDED(R.string.sort_added), NAME(R.string.sort_name), DELAY(R.string.sort_delay) }
+
+/** The bulk deletions, each confirmed first. */
+private enum class Bulk { DEAD, SHOWN }
 
 @Composable
 fun ServersScreen(model: MainViewModel, open: (Page) -> Unit) {
@@ -90,14 +98,19 @@ fun ServersScreen(model: MainViewModel, open: (Page) -> Unit) {
     var sort by rememberSaveable { mutableStateOf(Sort.ADDED) }
     var importing by remember { mutableStateOf(false) }
     var acting by remember { mutableStateOf<Node?>(null) }
-    var sortMenu by remember { mutableStateOf(false) }
-    var moreMenu by remember { mutableStateOf(false) }
+    var bulk by remember { mutableStateOf<Bulk?>(null) }
 
-    val groups = listOf(null to stringResource(R.string.group_all), Node.MANUAL to stringResource(R.string.group_manual)) +
-        app.subscriptions.map { it.id to it.name }
+    val groups = buildList {
+        if (app.subscriptions.isNotEmpty()) {
+            add(null to stringResource(R.string.group_all))
+            if (app.nodes.any { it.group == Node.MANUAL }) add(Node.MANUAL to stringResource(R.string.group_manual))
+            app.subscriptions.forEach { add(it.id to it.name) }
+        }
+    }
+    val filter = group?.takeIf { id -> groups.any { it.first == id } }
     val shown = app.nodes
-        .filter { group == null || it.group == group }
-        .filter { query.isBlank() || it.name.contains(query, ignoreCase = true) || it.server.contains(query, ignoreCase = true) || it.protocolMatches(query) }
+        .filter { filter == null || it.group == filter }
+        .filter { query.isBlank() || it.name.contains(query, ignoreCase = true) || it.protocolMatches(query) }
         .let { list ->
             when (sort) {
                 Sort.ADDED -> list
@@ -105,37 +118,36 @@ fun ServersScreen(model: MainViewModel, open: (Page) -> Unit) {
                 Sort.DELAY -> list.sortedBy { (delays[it.id] as? Delay.Ms)?.value ?: Int.MAX_VALUE }
             }
         }
+    val testing = "test" in busy
+    val dead = app.nodes.count { delays[it.id] == Delay.Timeout || delays[it.id] == Delay.Failed }
+    val tested = shown.count { delays[it.id] != null }
+    val left = shown.count { delays[it.id] == Delay.Testing }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (searching) {
-                OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text(stringResource(R.string.search)) })
-            } else {
-                Text(stringResource(R.string.tab_servers), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-                Text("${app.nodes.size}", color = Kanki.TextFaint, style = MaterialTheme.typography.titleMedium)
-            }
-            IconButton({ searching = !searching; if (!searching) query = "" }) { Icon(Icons.Rounded.Search, stringResource(R.string.search)) }
-            Box {
-                IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, stringResource(R.string.sort)) }
-                DropdownMenu(sortMenu, { sortMenu = false }) {
-                    Sort.entries.forEach { option ->
-                        DropdownMenuItem({ Text(stringResource(option.label)) }, { sort = option; sortMenu = false },
-                            trailingIcon = { if (sort == option) Icon(Icons.Rounded.CheckCircle, null, tint = Kanki.Cyan) })
-                    }
-                }
-            }
-            Box {
-                IconButton({ moreMenu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more)) }
-                DropdownMenu(moreMenu, { moreMenu = false }) {
-                    DropdownMenuItem({ Text(stringResource(R.string.subscriptions)) }, { moreMenu = false; open(Page.SUBSCRIPTIONS) })
-                    DropdownMenuItem({ Text(stringResource(R.string.delete_dead)) }, { moreMenu = false; model.deleteDead() })
-                    DropdownMenuItem({ Text(stringResource(R.string.delete_shown)) }, { moreMenu = false; model.delete(shown.map { it.id }.toSet()) })
-                }
-            }
+        Header(
+            count = app.nodes.size,
+            query = query,
+            searching = searching,
+            sort = sort,
+            onQuery = { query = it },
+            onSearch = { searching = !searching; if (!searching) query = "" },
+            onSort = { sort = it },
+        ) { close ->
+            MenuItem(R.string.subscriptions) { close(); open(Page.SUBSCRIPTIONS) }
+            HorizontalDivider(color = Kanki.Glass)
+            MenuItem(R.string.copy_links, enabled = shown.isNotEmpty()) { close(); model.copyLinks(shown.map { it.id }.toSet()) }
+            MenuItem(R.string.delete_duplicates, enabled = app.nodes.size > 1) { close(); model.deleteDuplicates() }
+            MenuItem(R.string.delete_dead, enabled = dead > 0) { close(); bulk = Bulk.DEAD }
+            MenuItem(R.string.delete_shown, enabled = shown.isNotEmpty(), color = Kanki.Red) { close(); bulk = Bulk.SHOWN }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(groups, key = { it.first ?: "" }) { (id, name) ->
-                FilterChip(group == id, { group = id }, { Text(name, maxLines = 1) })
+        if (testing && left > 0 && tested > 0) {
+            LinearProgressIndicator({ 1f - left.toFloat() / tested }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), color = Kanki.Cyan, trackColor = Kanki.Glass)
+        }
+        if (groups.isNotEmpty()) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(groups, key = { it.first ?: "" }) { (id, name) ->
+                    FilterChip(filter == id, { group = id }, { Text(name, maxLines = 1) })
+                }
             }
         }
         Box(Modifier.weight(1f)) {
@@ -155,31 +167,86 @@ fun ServersScreen(model: MainViewModel, open: (Page) -> Unit) {
                 Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 20.dp, bottom = 96.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Fab(Icons.Rounded.Bolt, stringResource(R.string.test_all), busy = "test" in busy) { model.test(shown.map { it.id }.toSet()) }
+                if (shown.isNotEmpty()) Fab(Icons.Rounded.Bolt, stringResource(R.string.test_all), busy = testing) { model.test(shown.map { it.id }.toSet()) }
                 Fab(Icons.Rounded.Add, stringResource(R.string.add), busy = "import" in busy) { importing = true }
             }
         }
     }
-    if (importing) ImportSheet(model, open, { importing = false })
-    acting?.let { node -> NodeActions(model, node, { acting = null }) }
+    if (importing) ImportSheet(model, open) { importing = false }
+    acting?.let { node -> NodeActions(model, node) { acting = null } }
+    bulk?.let { kind ->
+        val count = if (kind == Bulk.DEAD) dead else shown.size
+        AlertDialog(
+            { bulk = null },
+            containerColor = Kanki.Black,
+            title = { Text(pluralStringResource(if (kind == Bulk.DEAD) R.plurals.confirm_delete_dead else R.plurals.confirm_delete_shown, count, count)) },
+            confirmButton = {
+                TextButton({
+                    if (kind == Bulk.DEAD) model.deleteDead() else model.delete(shown.map { it.id }.toSet())
+                    bulk = null
+                }) { Text(stringResource(R.string.delete), color = Kanki.Red) }
+            },
+            dismissButton = { TextButton({ bulk = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
 }
 
 private fun Node.protocolMatches(query: String) = type.contains(query, ignoreCase = true) || transport.contains(query, ignoreCase = true)
 
 @Composable
+private fun Header(
+    count: Int,
+    query: String,
+    searching: Boolean,
+    sort: Sort,
+    onQuery: (String) -> Unit,
+    onSearch: () -> Unit,
+    onSort: (Sort) -> Unit,
+    menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
+) {
+    var sortMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (searching) {
+            OutlinedTextField(query, onQuery, Modifier.weight(1f), singleLine = true, placeholder = { Text(stringResource(R.string.search)) })
+        } else {
+            Text(stringResource(R.string.tab_servers), style = MaterialTheme.typography.headlineMedium)
+            Spacer(Modifier.width(10.dp))
+            if (count > 0) Text("$count", Modifier.weight(1f), color = Kanki.TextFaint, style = MaterialTheme.typography.titleMedium) else Spacer(Modifier.weight(1f))
+        }
+        IconButton(onSearch) { Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, stringResource(R.string.search)) }
+        Box {
+            IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, stringResource(R.string.sort)) }
+            DropdownMenu(sortMenu, { sortMenu = false }) {
+                Sort.entries.forEach { option ->
+                    DropdownMenuItem({ Text(stringResource(option.label)) }, { onSort(option); sortMenu = false },
+                        trailingIcon = { if (sort == option) Icon(Icons.Rounded.Check, null, tint = Kanki.Cyan) })
+                }
+            }
+        }
+        Box {
+            IconButton({ moreMenu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more)) }
+            DropdownMenu(moreMenu, { moreMenu = false }) { menu { moreMenu = false } }
+        }
+    }
+}
+
+@Composable
+private fun MenuItem(label: Int, enabled: Boolean = true, color: Color = Color.Unspecified, onClick: () -> Unit) {
+    DropdownMenuItem({ Text(stringResource(label), color = if (enabled) color else Color.Unspecified) }, onClick, enabled = enabled)
+}
+
+@Composable
 private fun NodeRow(node: Node, selected: Boolean, delay: Delay?, onSelect: () -> Unit, onMore: () -> Unit) {
-    GlassCard(Modifier.fillMaxWidth(), highlight = if (selected) Kanki.Accent else null, onClick = onSelect, onLongClick = onMore, padding = 14.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    GlassCard(Modifier.fillMaxWidth(), highlight = if (selected) Kanki.Accent else null, onClick = onSelect, onLongClick = onMore, padding = 0.dp) {
+        Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(node.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (selected) Kanki.Cyan else Kanki.Text)
-                Text("${node.server}:${node.port}", style = MaterialTheme.typography.bodySmall, color = Kanki.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(7.dp))
                 NodeBadges(node)
             }
-            Column(horizontalAlignment = Alignment.End) {
-                IconButton(onMore, Modifier.size(32.dp)) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more), tint = Kanki.TextFaint) }
-                DelayBadge(delay)
-            }
+            DelayBadge(delay)
+            IconButton(onMore) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more), tint = Kanki.TextFaint) }
         }
     }
 }
@@ -198,18 +265,20 @@ private fun EmptyServers(modifier: Modifier, onAdd: () -> Unit) {
     Column(modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(stringResource(R.string.empty_title), style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.empty_body), color = Kanki.TextDim, style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.empty_body), color = Kanki.TextDim, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
         TextButton(onAdd) { Text(stringResource(R.string.add)) }
     }
 }
+
+private enum class ImportMode { MENU, SUBSCRIPTION, TEXT }
 
 /** Every way in: clipboard, QR, file, subscription link, or typed text. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ImportSheet(model: MainViewModel, open: (Page) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var mode by remember { mutableStateOf<String?>(null) }
+    var mode by remember { mutableStateOf(ImportMode.MENU) }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.importFile(uri)
         onDismiss()
@@ -218,17 +287,17 @@ private fun ImportSheet(model: MainViewModel, open: (Page) -> Unit, onDismiss: (
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.add), style = MaterialTheme.typography.titleLarge)
             when (mode) {
-                "subscription" -> SubscriptionForm(onDone = { name, url -> model.addSubscription(name, url); onDismiss() })
-                "text" -> TextForm(onDone = { text -> model.importText(text); onDismiss() })
-                else -> {
-                    SheetOption(Icons.Rounded.ContentPaste, R.string.import_clipboard, R.string.import_clipboard_hint) {
-                        val text = clipboardText(context)
-                        if (text.isNullOrBlank()) mode = "text" else { model.importText(text); onDismiss() }
+                ImportMode.SUBSCRIPTION -> SubscriptionForm(onDone = { name, url -> model.addSubscription(name, url); onDismiss() })
+                ImportMode.TEXT -> TextForm(onDone = { text -> model.importText(text); onDismiss() })
+                ImportMode.MENU -> {
+                    SheetOption(Icons.Rounded.ContentPaste, R.string.import_clipboard) {
+                        val text = Clipboard.read(context)
+                        if (text.isNullOrBlank()) mode = ImportMode.TEXT else { model.importText(text); onDismiss() }
                     }
-                    SheetOption(Icons.Rounded.QrCodeScanner, R.string.import_qr, R.string.import_qr_hint) { onDismiss(); open(Page.SCAN) }
-                    SheetOption(Icons.Rounded.Description, R.string.import_file, R.string.import_file_hint) { pickFile.launch(arrayOf("*/*")) }
-                    SheetOption(Icons.Rounded.Subscriptions, R.string.import_subscription, R.string.import_subscription_hint) { mode = "subscription" }
-                    SheetOption(Icons.Rounded.Link, R.string.import_text, R.string.import_text_hint) { mode = "text" }
+                    SheetOption(Icons.Rounded.QrCodeScanner, R.string.import_qr) { onDismiss(); open(Page.SCAN) }
+                    SheetOption(Icons.Rounded.Subscriptions, R.string.import_subscription) { mode = ImportMode.SUBSCRIPTION }
+                    SheetOption(Icons.Rounded.Description, R.string.import_file) { pickFile.launch(arrayOf("*/*")) }
+                    SheetOption(Icons.Rounded.Edit, R.string.import_text) { mode = ImportMode.TEXT }
                 }
             }
         }
@@ -236,26 +305,23 @@ private fun ImportSheet(model: MainViewModel, open: (Page) -> Unit, onDismiss: (
 }
 
 @Composable
-private fun SheetOption(icon: ImageVector, title: Int, hint: Int, onClick: () -> Unit) {
-    GlassCard(Modifier.fillMaxWidth(), onClick = onClick, padding = 14.dp) {
+private fun SheetOption(icon: ImageVector, title: Int, onClick: () -> Unit) {
+    GlassCard(Modifier.fillMaxWidth(), onClick = onClick, padding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = Kanki.Cyan)
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
-                Text(stringResource(hint), style = MaterialTheme.typography.bodySmall, color = Kanki.TextDim)
-            }
+            Spacer(Modifier.width(16.dp))
+            Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
         }
     }
 }
 
 @Composable
-fun ColumnScope.SubscriptionForm(initialName: String = "", initialUrl: String = "", onDone: (String, String) -> Unit) {
-    var name by rememberSaveable { mutableStateOf(initialName) }
-    var url by rememberSaveable { mutableStateOf(initialUrl) }
-    OutlinedTextField(name, { name = it.take(MainViewModel.MAX_NAME) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.name_optional)) }, singleLine = true)
+private fun ColumnScope.SubscriptionForm(onDone: (String, String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var url by rememberSaveable { mutableStateOf("") }
     OutlinedTextField(url, { url = it.trim() }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.subscription_url)) }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+    OutlinedTextField(name, { name = it.take(MainViewModel.MAX_NAME) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.name_optional)) }, singleLine = true)
     TextButton({ onDone(name, url) }, Modifier.align(Alignment.End), enabled = url.startsWith("https://", ignoreCase = true)) { Text(stringResource(R.string.save)) }
 }
 
@@ -263,41 +329,45 @@ fun ColumnScope.SubscriptionForm(initialName: String = "", initialUrl: String = 
 private fun ColumnScope.TextForm(onDone: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp), label = { Text(stringResource(R.string.import_text_label)) })
-    TextButton({ onDone(text) }, enabled = text.isNotBlank()) { Text(stringResource(R.string.import_action)) }
+    TextButton({ onDone(text) }, Modifier.align(Alignment.End), enabled = text.isNotBlank()) { Text(stringResource(R.string.import_action)) }
 }
+
+private enum class ActionView { MENU, QR, RENAME, DELETE }
 
 /** Test, share as link or QR, copy, rename, delete. */
 @Composable
 private fun NodeActions(model: MainViewModel, node: Node, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var view by remember { mutableStateOf("menu") }
-    val shareText = node.link ?: node.proxy.toString()
+    var view by remember { mutableStateOf(ActionView.MENU) }
+    // Servers imported from YAML, JSON or .conf have no link of their own: the core writes one.
+    val link by produceState(node.link, node.id) { if (value == null) value = model.linkOf(node) }
+    val shareable = link
     when (view) {
-        "qr" -> AlertDialog(onDismiss, confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
-            title = { Text(node.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, text = { QrImage(shareText) }, containerColor = Kanki.Black)
-        "rename" -> {
+        ActionView.QR -> AlertDialog(onDismiss, confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
+            title = { Text(node.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, text = { shareable?.let { QrImage(it) } }, containerColor = Kanki.Black)
+        ActionView.RENAME -> {
             var name by remember { mutableStateOf(node.name) }
             AlertDialog(onDismiss, containerColor = Kanki.Black, title = { Text(stringResource(R.string.rename)) },
                 text = { OutlinedTextField(name, { name = it.take(MainViewModel.MAX_NAME) }, singleLine = true) },
                 confirmButton = { TextButton({ model.rename(node, name); onDismiss() }, enabled = name.isNotBlank()) { Text(stringResource(R.string.save)) } },
                 dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } })
         }
-        "delete" -> AlertDialog(onDismiss, containerColor = Kanki.Black, title = { Text(stringResource(R.string.delete_confirm, node.name)) },
+        ActionView.DELETE -> AlertDialog(onDismiss, containerColor = Kanki.Black, title = { Text(stringResource(R.string.delete_confirm, node.name)) },
             confirmButton = { TextButton({ model.delete(setOf(node.id)); onDismiss() }) { Text(stringResource(R.string.delete), color = Kanki.Red) } },
             dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } })
-        else -> AlertDialog(onDismiss, containerColor = Kanki.Black,
+        ActionView.MENU -> AlertDialog(onDismiss, containerColor = Kanki.Black,
             title = { Text(node.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             text = {
                 Column {
                     ActionItem(R.string.test) { model.test(setOf(node.id)); onDismiss() }
-                    ActionItem(R.string.share_qr) { view = "qr" }
-                    ActionItem(R.string.copy_link) { copy(context, shareText); onDismiss() }
-                    ActionItem(R.string.share) {
-                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText), null))
+                    ActionItem(R.string.share_qr, enabled = shareable != null) { view = ActionView.QR }
+                    ActionItem(R.string.copy_link, enabled = shareable != null) { shareable?.let { Clipboard.copy(context, it) }; onDismiss() }
+                    ActionItem(R.string.share, enabled = shareable != null) {
+                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareable), null))
                         onDismiss()
                     }
-                    ActionItem(R.string.rename) { view = "rename" }
-                    ActionItem(R.string.delete) { view = "delete" }
+                    ActionItem(R.string.rename) { view = ActionView.RENAME }
+                    ActionItem(R.string.delete, color = Kanki.Red) { view = ActionView.DELETE }
                 }
             },
             confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } })
@@ -305,16 +375,8 @@ private fun NodeActions(model: MainViewModel, node: Node, onDismiss: () -> Unit)
 }
 
 @Composable
-private fun ActionItem(label: Int, onClick: () -> Unit) {
-    TextButton(onClick, Modifier.fillMaxWidth()) { Text(stringResource(label), Modifier.fillMaxWidth()) }
-}
-
-private fun clipboardText(context: Context): String? =
-    context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-
-/** Copies [text], marked sensitive so Android 13+ does not preview the server key. */
-private fun copy(context: Context, text: String) {
-    val clip = ClipData.newPlainText("KankiBox", text)
-    clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+private fun ActionItem(label: Int, enabled: Boolean = true, color: Color = Color.Unspecified, onClick: () -> Unit) {
+    TextButton(onClick, Modifier.fillMaxWidth(), enabled = enabled) {
+        Text(stringResource(label), Modifier.fillMaxWidth(), color = if (enabled) color else Color.Unspecified)
+    }
 }

@@ -2,12 +2,15 @@ package app.kankibox.ui
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.kankibox.R
+import app.kankibox.app.Delay
 import app.kankibox.app.graph
 import app.kankibox.core.CoreCallException
 import app.kankibox.core.CoreUnavailableException
+import app.kankibox.core.DelayResult
 import app.kankibox.core.LogEntry
 import app.kankibox.core.Traffic
 import app.kankibox.core.resubscribing
@@ -16,16 +19,22 @@ import app.kankibox.importer.ShareText
 import app.kankibox.importer.SubscriptionFetcher
 import app.kankibox.model.Node
 import app.kankibox.model.Settings
+import app.kankibox.profile.RuntimeProfile
 import app.kankibox.vpn.VpnControl
 import app.kankibox.vpn.VpnState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -34,10 +43,22 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.IOException
 
 /** The exit address a server gives, from Cloudflare's trace: IP and two-letter country. */
 data class ExitInfo(val ip: String, val country: String)
+
+/** The connection test of the running VPN, as v2rayNG's "tap to check connection". */
+sealed interface ConnectionCheck {
+    data object Running : ConnectionCheck
+
+    /** [exit] is null when the exit address could not be read; the connection still answered. */
+    data class Passed(val delayMs: Int, val exit: ExitInfo?) : ConnectionCheck
+
+    data class Failed(val timeout: Boolean) : ConnectionCheck
+}
 
 /** Screen state and every action the UI can take; each one ends in a message or a state change. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -51,15 +72,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val messages = messageQueue.receiveAsFlow()
 
     private val busyFlags = MutableStateFlow<Set<String>>(emptySet())
-    /** Long actions in progress ("import", "refresh:<id>", "geo:<type>", "test"), for spinners and disabled buttons. */
+    /** Long actions in progress ("import", "refresh:<id>", "geo:<type>", "test", "check", "export"), for spinners and disabled buttons. */
     val busy: StateFlow<Set<String>> = busyFlags.asStateFlow()
 
     val traffic: StateFlow<Traffic?> = vpn.map { it is VpnState.Connected }
         .flatMapLatest { up -> if (up) graph.core.watchTraffic().resubscribing("traffic") else emptyFlow() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MS), null)
 
-    private val exitInfo = MutableStateFlow<ExitInfo?>(null)
-    val exit: StateFlow<ExitInfo?> = exitInfo.asStateFlow()
+    private val checkResult = MutableStateFlow<ConnectionCheck?>(null)
+    val check: StateFlow<ConnectionCheck?> = checkResult.asStateFlow()
+    private var checkJob: Job? = null
 
     private val logLines = MutableStateFlow<List<LogEntry>>(emptyList())
     val logs: StateFlow<List<LogEntry>> = logLines.asStateFlow()
@@ -72,7 +94,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refreshDueSubscriptions()
         }
         viewModelScope.launch {
-            vpn.collect { if (it !is VpnState.Connected) exitInfo.value = null }
+            // Each new connection is checked once, so the home screen says at once whether it works.
+            vpn.map { it is VpnState.Connected }.distinctUntilChanged().collect { up ->
+                checkJob?.cancel()
+                checkResult.value = null
+                if (up) checkConnection()
+            }
+        }
+        viewModelScope.launch {
+            // Another server means another answer: the old one is cleared, not shown as current.
+            state.map { it.settings.selectedNodeId to it.settings.autoSelect }.distinctUntilChanged().drop(1).collect {
+                if (checkResult.value !is ConnectionCheck.Running) checkResult.value = null
+            }
         }
     }
 
@@ -127,12 +160,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAutoSelect(on: Boolean) = launchSaving { graph.library.updateSettings { it.copy(autoSelect = on) } }
 
-    fun probeExit() = action("exit") {
-        val vpnNow = vpn.value
-        if (vpnNow !is VpnState.Connected) return@action
-        graph.core.probeOutboundIp(PROXY_GROUP, listOf(TRACE_URL), PROBE_TIMEOUT_MS).fold(
-            onSuccess = { body -> exitInfo.value = parseTrace(body) ?: return@fold say(text(R.string.exit_unknown)) },
-            onFailure = { say(text(R.string.exit_failed, it.message.orEmpty())) },
+    /**
+     * Tests the running connection the way traffic takes it: a real delay test of the main group
+     * (its current server) and, at the same time, the exit address and country.
+     */
+    fun checkConnection() {
+        if (vpn.value !is VpnState.Connected || checkJob?.isActive == true) return
+        checkJob = start("check") { runCheck() }
+    }
+
+    private suspend fun runCheck() {
+        checkResult.value = ConnectionCheck.Running
+        try {
+            val settings = state.value.settings
+            val (delay, exit) = coroutineScope {
+                val exit = async { exitAddress() }
+                graph.core.delayTest(RuntimeProfile.PROXY, settings.testUrl, settings.delayTimeoutMs.toLong()) to exit.await()
+            }
+            checkResult.value = if (delay.value > 0) {
+                ConnectionCheck.Passed(delay.value, exit)
+            } else {
+                ConnectionCheck.Failed(timeout = delay.value == DelayResult.TIMEOUT)
+            }
+        } finally {
+            if (checkResult.value is ConnectionCheck.Running) checkResult.value = null
+        }
+    }
+
+    /** The exit address through the main group; null (logged) when no trace answered, which the delay still tells apart. */
+    private suspend fun exitAddress(): ExitInfo? {
+        val body = try {
+            graph.core.probeOutboundIp(RuntimeProfile.PROXY, listOf(TRACE_URL), PROBE_TIMEOUT_MS)
+        } catch (error: CoreCallException) {
+            Result.failure(error)
+        }
+        return body.fold(
+            onSuccess = { trace -> parseTrace(trace).also { if (it == null) Log.w("KankiBox", "ui: exit trace had no address") } },
+            onFailure = { Log.w("KankiBox", "ui: exit address: ${it.message}"); null },
         )
     }
 
@@ -174,9 +238,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Removes every server whose last test failed or timed out (v2rayNG's "remove invalid"). */
     fun deleteDead() = launchSaving {
-        val dead = delays.value.filterValues { it == app.kankibox.app.Delay.Timeout || it == app.kankibox.app.Delay.Failed }.keys
+        val dead = delays.value.filterValues { it == Delay.Timeout || it == Delay.Failed }.keys
         graph.library.deleteNodes(dead)
         say(plural(R.plurals.deleted_dead, dead.size))
+    }
+
+    fun deleteDuplicates() = launchSaving {
+        say(plural(R.plurals.deleted_duplicates, graph.library.deleteDuplicates()))
+    }
+
+    /** Copies the share links of [ids] to the clipboard, one per line (v2rayNG's "export to clipboard"). */
+    fun copyLinks(ids: Set<String>) = action("export") {
+        val links = linksOf(state.value.nodes.filter { it.id in ids })
+        if (links.isEmpty()) return@action say(text(R.string.error_no_links))
+        Clipboard.copy(getApplication(), links.joinToString("\n"))
+        say(plural(R.plurals.copied_links, links.size))
+    }
+
+    /** The link to share [node] with: the one it was imported from, or the core's encoding of it; null when it has none. */
+    suspend fun linkOf(node: Node): String? = try {
+        linksOf(listOf(node)).firstOrNull()
+    } catch (error: CoreCallException) {
+        Log.w("KankiBox", "ui: no share link: ${error.message}")
+        null
+    } catch (error: CoreUnavailableException) {
+        Log.w("KankiBox", "ui: no share link: core unavailable")
+        null
+    }
+
+    private suspend fun linksOf(nodes: List<Node>): List<String> {
+        val missing = nodes.filter { it.link == null }
+        val encoded = if (missing.isEmpty()) {
+            emptyMap()
+        } else {
+            val named = missing.map { JsonObject(it.proxy + ("name" to JsonPrimitive(it.name))) }
+            missing.map(Node::id).zip(graph.core.encodeLinks(named)).toMap()
+        }
+        return nodes.mapNotNull { node -> (node.link ?: encoded[node.id])?.takeIf(String::isNotBlank) }
     }
 
     fun test(ids: Set<String>? = null) = action("test") {
@@ -219,6 +317,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateSettings(transform: (Settings) -> Settings) = launchSaving { graph.library.updateSettings(transform) }
 
+    /** Ad blocking matches GeoSite's ad list: turning it on downloads the database first when it is missing. */
+    fun setBlockAds(on: Boolean) = action("geo:$GEOSITE") {
+        if (on && !geoFiles().geosite) graph.core.updateGeo(GEOSITE)
+        graph.library.updateSettings { it.copy(blockAds = on) }
+    }
+
     fun updateGeo(type: String) = action("geo:$type") {
         graph.core.updateGeo(type)
         say(text(R.string.geo_updated))
@@ -230,10 +334,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun launchSaving(block: suspend () -> Unit) = action(null, block)
 
-    /** Runs [block] with [flag] marked busy; every expected failure becomes a message, nothing is swallowed. */
     private fun action(flag: String?, block: suspend () -> Unit) {
-        if (flag != null && flag in busyFlags.value) return
-        viewModelScope.launch {
+        start(flag, block)
+    }
+
+    /**
+     * Runs [block] with [flag] marked busy; every expected failure becomes a message, nothing is
+     * swallowed. Returns its job, or null when [flag] is already running.
+     */
+    private fun start(flag: String?, block: suspend () -> Unit): Job? {
+        if (flag != null && flag in busyFlags.value) return null
+        return viewModelScope.launch {
             if (flag != null) busyFlags.update { it + flag }
             try {
                 block()
@@ -254,7 +365,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun say(message: String) {
-        if (messageQueue.trySend(message).isFailure) android.util.Log.w("KankiBox", "ui: message dropped")
+        if (messageQueue.trySend(message).isFailure) Log.w("KankiBox", "ui: message dropped")
     }
 
     private fun text(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
@@ -263,8 +374,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         getApplication<Application>().resources.getQuantityString(id, count, count, *more)
 
     companion object {
-        const val PROXY_GROUP = "PROXY"
         const val DEEP_LINK_SCHEME = "kankibox"
+        const val GEOIP = "MMDB"
+        const val GEOSITE = "GEOSITE"
         const val TRACE_URL = "https://www.cloudflare.com/cdn-cgi/trace"
         const val PROBE_TIMEOUT_MS = 8_000L
         const val MAX_LOGS = 1000

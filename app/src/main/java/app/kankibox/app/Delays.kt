@@ -3,7 +3,9 @@ package app.kankibox.app
 import app.kankibox.core.CoreApi
 import app.kankibox.core.CoreCallException
 import app.kankibox.core.CoreUnavailableException
+import app.kankibox.core.DelayResult
 import app.kankibox.core.resubscribing
+import app.kankibox.model.Settings
 import app.kankibox.store.StateStore
 import app.kankibox.vpn.CoreController
 import app.kankibox.vpn.VpnState
@@ -26,8 +28,13 @@ sealed interface Delay {
 }
 
 /**
- * Real delay tests through each server (a full request to the test URL, not an ICMP ping). While
- * disconnected the core gets the current servers first; while connected it already has them.
+ * Real delay tests through each server, the way v2rayNG measures them: a full HTTPS request to the
+ * test URL through the server, timed on the second request of a kept-alive connection, so the
+ * number is the server's round trip and not its handshake. A server that does not answer is tried
+ * once more on a fresh connection before it counts as failed: one lost handshake on a filtered
+ * network must not mark a working server dead.
+ *
+ * While disconnected the core gets the current servers first; while connected it already has them.
  */
 class Delays(
     private val core: CoreApi,
@@ -49,18 +56,8 @@ class Delays(
             val profile = if (vpnState.value is VpnState.Connected) controller.current ?: controller.apply(state) else controller.apply(state)
             val idOf = profile.nameOf.entries.associate { (id, name) -> name to id }
             val names = wanted.mapNotNull { profile.nameOf[it.id] }
-            val settings = state.settings
-            core.delayRun(names, settings.testUrl, settings.delayTimeoutMs.toLong(), CONCURRENCY)
-                .resubscribing("delay")
-                .collect { result ->
-                    val id = idOf[result.proxy] ?: return@collect
-                    val delay = when {
-                        result.value > 0 -> Delay.Ms(result.value)
-                        result.value == TIMEOUT -> Delay.Timeout
-                        else -> Delay.Failed
-                    }
-                    results.update { it + (id to delay) }
-                }
+            val missed = run(names, idOf, state.settings, last = false)
+            if (missed.isNotEmpty()) run(missed, idOf, state.settings, last = true)
             null
         } catch (error: CoreCallException) {
             error.message
@@ -72,8 +69,30 @@ class Delays(
         }
     }
 
+    /**
+     * One `delay.run` over [names]. Answers are shown as they arrive; on the first attempt a server
+     * that did not answer stays [Delay.Testing] and is returned for the retry.
+     */
+    private suspend fun run(names: List<String>, idOf: Map<String, String>, settings: Settings, last: Boolean): List<String> {
+        core.delayRun(names, settings.testUrl, settings.delayTimeoutMs.toLong(), CONCURRENCY)
+            .resubscribing("delay")
+            .collect { result ->
+                val id = idOf[result.proxy] ?: return@collect
+                val delay = result.toDelay()
+                if (delay is Delay.Ms || last) results.update { it + (id to delay) }
+            }
+        // Also a server the stream never reported, when it ended early.
+        val now = results.value
+        return names.filter { name -> idOf[name]?.let(now::get) == Delay.Testing }
+    }
+
+    private fun DelayResult.toDelay(): Delay = when {
+        value > 0 -> Delay.Ms(value)
+        value == DelayResult.TIMEOUT -> Delay.Timeout
+        else -> Delay.Failed
+    }
+
     private companion object {
         const val CONCURRENCY = 16
-        const val TIMEOUT = -1
     }
 }

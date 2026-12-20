@@ -19,28 +19,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.security.GeneralSecurityException
-import java.security.SecureRandom
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.spec.GCMParameterSpec
-
-/** The Keystore sealer's format with a software key: the same AES-GCM, minus the hardware. */
-private class SoftwareSealer : Sealer {
-    private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
-
-    override fun seal(plain: ByteArray): ByteArray {
-        val iv = ByteArray(12).also(SecureRandom()::nextBytes)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv)) }
-        return iv + cipher.doFinal(plain)
-    }
-
-    override fun open(sealed: ByteArray): ByteArray {
-        if (sealed.size < 28) throw GeneralSecurityException("short")
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, sealed, 0, 12)) }
-        return cipher.doFinal(sealed, 12, sealed.size - 12)
-    }
-}
 
 class LibraryTest {
     @get:Rule val temp = TemporaryFolder()
@@ -95,6 +73,22 @@ class LibraryTest {
         assertEquals(manual.single().id, library.state.value.settings.selectedNodeId)
         library.deleteNodes(setOf(manual.single().id))
         assertNull(library.state.value.settings.selectedNodeId)
+    }
+
+    @Test
+    fun `removing duplicates keeps one of each server and the selected copy`() = runBlocking {
+        val library = Library(store())
+        val added = library.addNodes(
+            listOf(Imported(proxy("A")), Imported(proxy("B", server = "203.0.113.2")), Imported(proxy("A copy")), Imported(proxy("A port", port = 8443))),
+        )
+        library.select(added[2].id)
+
+        assertEquals(1, library.deleteDuplicates())
+
+        val state = library.state.value
+        assertEquals(listOf("B", "A copy", "A port"), state.nodes.map(Node::name))
+        assertEquals(added[2].id, state.settings.selectedNodeId)
+        assertEquals(0, library.deleteDuplicates())
     }
 
     @Test

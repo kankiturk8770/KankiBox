@@ -31,11 +31,12 @@ KankiBox runs every protocol in a single in-process core, [Concord](https://gith
 ### Features
 
 - Protocol, transport, security and TCP/UDP badges on every server.
-- Real delay tests (full request through each server), sort by delay, remove failed servers, auto-select the fastest.
+- Real delay tests the way v2rayNG runs them: a full request through each server, timed on a warm connection, and one retry before a server counts as failed. Sort by delay, auto-select the fastest.
+- Remove failed or duplicate servers, copy every link at once (export), share any server as a link or QR code.
 - Smart routing for Iran: `.ir` and Iranian IPs direct, optional ad blocking, custom rules.
 - DNS: Fake-IP or real IP, DoH/DoT/DoQ remote DNS, direct DNS for Iranian domains, no DNS or IPv6 leaks.
 - Per-app routing, local HTTP/SOCKS proxy, LAN sharing, Quick Settings tile, Always-on VPN.
-- Live speed in the notification, exit IP and country, core logs.
+- One-tap connection test on the home screen (delay, exit IP and country), live speed in the notification, core logs.
 - Servers and settings encrypted with the Android Keystore; no backups, no analytics, no ads.
 - AMOLED black glass design, Persian and English, right-to-left layout.
 
@@ -73,11 +74,12 @@ VLESS (با REALITY، Vision، XHTTP، WS، gRPC، H2، HTTPUpgrade)، VMess، T
 ### امکانات
 
 - نشان پروتکل، ترنسپورت، امنیت و TCP/UDP برای هر سرور.
-- تست پینگ واقعی، مرتب‌سازی بر اساس پینگ، حذف سرورهای خراب و انتخاب خودکار سریع‌ترین.
+- تست پینگ واقعی مثل v2rayNG: یک درخواست کامل از هر سرور، اندازه‌گیری روی اتصال گرم و یک بار تلاش دوباره پیش از خراب حساب کردن سرور. مرتب‌سازی بر اساس پینگ و انتخاب خودکار سریع‌ترین.
+- حذف سرورهای خراب یا تکراری، کپی همه لینک‌ها با هم و اشتراک هر سرور با لینک یا کد QR.
 - مسیریابی هوشمند برای ایران: سایت‌ها و IPهای ایرانی مستقیم، مسدود کردن تبلیغات و قوانین دلخواه.
 - DNS با Fake-IP یا IP واقعی، DoH/DoT/DoQ، DNS مستقیم برای دامنه‌های ایرانی، بدون نشت DNS یا IPv6.
 - پروکسی برای برنامه‌های انتخابی، پروکسی محلی HTTP/SOCKS، اشتراک روی شبکه محلی، کاشی تنظیمات سریع و VPN همیشه روشن.
-- سرعت زنده در اعلان، IP و کشور خروجی و لاگ هسته.
+- تست اتصال با یک لمس در صفحه اصلی (پینگ، IP و کشور خروجی)، سرعت زنده در اعلان و لاگ هسته.
 - سرورها و تنظیمات با Android Keystore رمز می‌شوند؛ بدون بکاپ ابری، بدون آمارگیری و بدون تبلیغ.
 - طراحی شیشه‌ای مشکی برای صفحه‌های AMOLED، فارسی و انگلیسی، راست‌چین.
 

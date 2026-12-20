@@ -25,5 +25,11 @@ fun formatDuration(millis: Long): String {
     return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%02d:%02d", m, s)
 }
 
+/** A two-letter country code's name in the user's language (`DE` → Germany / آلمان); other text as is. */
+fun countryName(code: String): String {
+    if (code.length != 2 || !code.all { it in 'A'..'Z' }) return code
+    return Locale.Builder().setRegion(code).build().displayCountry.ifEmpty { code }
+}
+
 private const val UNIT = 1024
 private val UNITS = listOf("B", "KB", "MB", "GB", "TB")

@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.automirrored.rounded.Subject
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,11 +58,10 @@ enum class Tab(val label: Int, val icon: ImageVector) {
     HOME(R.string.tab_home, Icons.Rounded.PowerSettingsNew),
     SERVERS(R.string.tab_servers, Icons.Rounded.Dns),
     SETTINGS(R.string.tab_settings, Icons.Rounded.Tune),
-    LOGS(R.string.tab_logs, Icons.AutoMirrored.Rounded.Subject),
 }
 
 /** Screens opened over the tabs; back closes the top one. */
-enum class Page { SUBSCRIPTIONS, PER_APP, SCAN, RULES }
+enum class Page { SUBSCRIPTIONS, PER_APP, SCAN, RULES, LOGS }
 
 @Composable
 fun KankiApp(model: MainViewModel, onConnect: () -> Unit, onLanguage: (Language) -> Unit) {
@@ -86,11 +84,11 @@ fun KankiApp(model: MainViewModel, onConnect: () -> Unit, onLanguage: (Language)
                     Page.PER_APP -> PerAppScreen(model, close)
                     Page.SCAN -> ScanScreen(onResult = { text -> close(); model.importText(text) }, onClose = close)
                     Page.RULES -> CustomRulesScreen(model, close)
+                    Page.LOGS -> LogsScreen(model, close)
                     null -> when (current) {
                         Tab.HOME -> HomeScreen(model, onConnect, onServers = { tab = Tab.SERVERS })
                         Tab.SERVERS -> ServersScreen(model, open)
                         Tab.SETTINGS -> SettingsScreen(model, open, onLanguage)
-                        Tab.LOGS -> LogsScreen(model)
                     }
                 }
             }
