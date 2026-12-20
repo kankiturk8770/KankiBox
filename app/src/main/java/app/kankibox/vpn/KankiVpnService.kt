@@ -18,6 +18,7 @@ import app.kankibox.core.NativeCore
 import app.kankibox.core.TunSpec
 import app.kankibox.core.resubscribing
 import app.kankibox.store.AppState
+import app.kankibox.store.choice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -161,15 +162,19 @@ class KankiVpnService : VpnService() {
             }
         }
         launch {
-            graph.store.state.map { it.nodes to it.settings.copy(selectedNodeId = null, autoSelect = false) }
-                .distinctUntilChanged().drop(1).collect { reapply(graph.store.state.value) }
+            // What the profile is built from; the selection and a profile's picks change live below.
+            graph.store.state.map { state ->
+                Triple(state.nodes, state.settings.copy(selectedNodeId = null, autoSelect = false), state.subscriptions.map { Triple(it.id, it.profile, it.useProfile) })
+            }.distinctUntilChanged().drop(1).collect { reapply(graph.store.state.value) }
         }
         launch {
-            graph.store.state.map { it.settings.selectedNodeId to it.settings.autoSelect }.distinctUntilChanged().drop(1).collect { (id, auto) ->
-                runCatchingCore("select") { graph.controller.select(id, auto) }
-                val now = graph.vpnState.value
-                if (now is VpnState.Connected) publish(now.copy(node = selectedName(graph.store.state.value)))
-            }
+            graph.store.state.map { state -> Triple(state.settings.selectedNodeId, state.settings.autoSelect, state.subscriptions.map { it.id to it.picks }) }
+                .distinctUntilChanged().drop(1).collect {
+                    val state = graph.store.state.value
+                    runCatchingCore("select") { graph.controller.select(state) }
+                    val now = graph.vpnState.value
+                    if (now is VpnState.Connected) publish(now.copy(node = selectedName(state)))
+                }
         }
     }
 
@@ -249,9 +254,9 @@ class KankiVpnService : VpnService() {
     }
 
     private fun selectedName(state: AppState): String {
-        val settings = state.settings
-        if (settings.autoSelect && state.nodes.size > 1) return getString(R.string.auto_select)
-        return state.nodes.firstOrNull { it.id == settings.selectedNodeId }?.name ?: state.nodes.first().name
+        val choice = state.choice()
+        if (choice.auto) return getString(R.string.auto_select)
+        return choice.node?.name ?: choice.target ?: state.nodes.firstOrNull()?.name.orEmpty()
     }
 
     private fun userMessage(error: Exception): String = when (error) {

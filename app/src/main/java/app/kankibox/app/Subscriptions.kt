@@ -24,10 +24,11 @@ class Subscriptions(private val library: Library, private val importer: Importer
     /** @throws ImportException with a readable message; the error is also kept on the subscription. */
     suspend fun refresh(id: String): Int = lock.withLock {
         val subscription = library.state.value.subscriptions.firstOrNull { it.id == id } ?: throw ImportException("This subscription was removed")
+        if (subscription.isLocal) throw ImportException("This profile came from a file; import the file again to update it")
         try {
             val fetched = withContext(Dispatchers.IO) { fetcher.fetch(subscription.url) }
             val result = importer.import(fetched.body, subscription.name)
-            library.refreshed(id, fetched, result.proxies)
+            library.refreshed(id, fetched, result.proxies, result.profile)
             result.proxies.size
         } catch (error: ImportException) {
             library.refreshFailed(id, error.message.orEmpty())
@@ -39,7 +40,7 @@ class Subscriptions(private val library: Library, private val importer: Importer
     suspend fun refreshDue(now: Long = System.currentTimeMillis()): Map<Subscription, String> {
         val failed = mutableMapOf<Subscription, String>()
         library.state.value.subscriptions
-            .filter { it.autoUpdateHours > 0 && now - it.updatedAt >= it.autoUpdateHours * HOUR_MS }
+            .filter { !it.isLocal && it.autoUpdateHours > 0 && now - it.updatedAt >= it.autoUpdateHours * HOUR_MS }
             .forEach { subscription ->
                 try {
                     refresh(subscription.id)

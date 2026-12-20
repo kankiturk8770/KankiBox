@@ -25,7 +25,7 @@ KankiBox runs every protocol in a single in-process core, [Concord](https://gith
 
 - Share links: `vless://`, `vmess://`, `trojan://`, `ss://`, `hysteria2://`, `hy2://`, `tuic://`, `wireguard://`, `masque://`, `anytls://` …
 - Subscriptions (base64, plain links, Clash/Mihomo YAML) with usage, expiry and auto-update.
-- WireGuard and AmneziaWG `.conf` files, Xray JSON configs, Clash YAML profiles.
+- WireGuard and AmneziaWG `.conf` files, Xray JSON configs, Clash/Mihomo YAML profiles.
 - From the clipboard, a QR code, a file, the share sheet or a link (`kankibox://install-sub?url=…`).
 
 ### Features
@@ -33,10 +33,12 @@ KankiBox runs every protocol in a single in-process core, [Concord](https://gith
 - Protocol, transport, security and TCP/UDP badges on every server.
 - Real delay tests the way v2rayNG runs them: a full request through each server, timed on a warm connection, and one retry before a server counts as failed. Sort by delay, auto-select the fastest.
 - Remove failed or duplicate servers, copy every link at once (export), share any server as a link or QR code.
+- Clash profiles run whole: their proxy groups (select, url-test, fallback, load-balance, smart), rules, sub-rules, rule and proxy providers and proxy chains, on top of the leak-safe defaults. Pick a server in any group from the Groups page, or turn the profile off and use its servers alone.
 - Smart routing for Iran: `.ir` and Iranian IPs direct, optional ad blocking, custom rules.
 - DNS: Fake-IP or real IP, DoH/DoT/DoQ remote DNS, direct DNS for Iranian domains, no DNS or IPv6 leaks.
 - Per-app routing, local HTTP/SOCKS proxy, LAN sharing, Quick Settings tile, Always-on VPN.
 - One-tap connection test on the home screen (delay, exit IP and country), live speed in the notification, core logs.
+- Service check through the running connection: Google, YouTube Premium, ChatGPT, Gemini, Claude, GitHub, Netflix, Spotify, Discord and TikTok, with the region each one sees.
 - Servers and settings encrypted with the Android Keystore; no backups, no analytics, no ads.
 - AMOLED black glass design, Persian and English, right-to-left layout.
 
@@ -68,7 +70,7 @@ VLESS (با REALITY، Vision، XHTTP، WS، gRPC، H2، HTTPUpgrade)، VMess، T
 
 - لینک‌های اشتراک‌گذاری مثل `vless://`، `vmess://`، `trojan://`، `ss://`، `hysteria2://`، `tuic://`، `masque://` و بقیه.
 - ساب (base64، لینک ساده، YAML کلش) با نمایش حجم مصرفی، تاریخ انقضا و به‌روزرسانی خودکار.
-- فایل‌های ‎.conf‎ وایرگارد و امنزیا، کانفیگ JSON ایکس‌ری و پروفایل YAML کلش.
+- فایل‌های ‎.conf‎ وایرگارد و امنزیا، کانفیگ JSON ایکس‌ری و پروفایل YAML کلش و میهومو.
 - از کلیپ‌بورد، کد QR، فایل، منوی اشتراک‌گذاری یا لینک (`kankibox://install-sub?url=…`).
 
 ### امکانات
@@ -76,10 +78,12 @@ VLESS (با REALITY، Vision، XHTTP، WS، gRPC، H2، HTTPUpgrade)، VMess، T
 - نشان پروتکل، ترنسپورت، امنیت و TCP/UDP برای هر سرور.
 - تست پینگ واقعی مثل v2rayNG: یک درخواست کامل از هر سرور، اندازه‌گیری روی اتصال گرم و یک بار تلاش دوباره پیش از خراب حساب کردن سرور. مرتب‌سازی بر اساس پینگ و انتخاب خودکار سریع‌ترین.
 - حذف سرورهای خراب یا تکراری، کپی همه لینک‌ها با هم و اشتراک هر سرور با لینک یا کد QR.
+- پروفایل‌های کلش کامل اجرا می‌شوند: گروه‌ها (select، url-test، fallback، load-balance، smart)، قوانین، sub-rule، providerها و زنجیره پروکسی، روی تنظیمات امن و بدون نشت برنامه. انتخاب سرور در هر گروه از صفحه گروه‌ها، یا خاموش کردن پروفایل و استفاده از سرورهایش به تنهایی.
 - مسیریابی هوشمند برای ایران: سایت‌ها و IPهای ایرانی مستقیم، مسدود کردن تبلیغات و قوانین دلخواه.
 - DNS با Fake-IP یا IP واقعی، DoH/DoT/DoQ، DNS مستقیم برای دامنه‌های ایرانی، بدون نشت DNS یا IPv6.
 - پروکسی برای برنامه‌های انتخابی، پروکسی محلی HTTP/SOCKS، اشتراک روی شبکه محلی، کاشی تنظیمات سریع و VPN همیشه روشن.
 - تست اتصال با یک لمس در صفحه اصلی (پینگ، IP و کشور خروجی)، سرعت زنده در اعلان و لاگ هسته.
+- بررسی سرویس‌ها از همان اتصال: گوگل، یوتیوب پریمیوم، ChatGPT، Gemini، Claude، GitHub، نتفلیکس، اسپاتیفای، دیسکورد و تیک‌تاک، همراه با کشوری که هر سرویس می‌بیند.
 - سرورها و تنظیمات با Android Keystore رمز می‌شوند؛ بدون بکاپ ابری، بدون آمارگیری و بدون تبلیغ.
 - طراحی شیشه‌ای مشکی برای صفحه‌های AMOLED، فارسی و انگلیسی، راست‌چین.
 

@@ -2,6 +2,7 @@ package app.kankibox.store
 
 import app.kankibox.importer.FetchedSubscription
 import app.kankibox.importer.Imported
+import app.kankibox.model.ClashProfile
 import app.kankibox.model.Node
 import app.kankibox.model.Settings
 import app.kankibox.model.Subscription
@@ -54,10 +55,62 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
         return removed
     }
 
+    /**
+     * Selects a server. In a Clash profile that is on, the select groups from its main group down
+     * to the server are pointed at it too, so the profile's default route reaches it.
+     */
     suspend fun select(id: String) {
         store.update { state ->
-            if (state.nodes.none { it.id == id }) state else state.copy(settings = state.settings.copy(selectedNodeId = id, autoSelect = false))
+            val node = state.nodes.firstOrNull { it.id == id } ?: return@update state
+            val settings = state.settings.copy(selectedNodeId = id, autoSelect = false)
+            val subscription = state.subscriptions.firstOrNull { it.id == node.group }
+            val path = subscription?.activeProfile?.picksTo(node.profileName)
+            if (path == null) {
+                state.copy(settings = settings)
+            } else {
+                state.copy(settings = settings, subscriptions = state.subscriptions.map { if (it.id == node.group) it.copy(picks = it.picks + path) else it })
+            }
         }
+    }
+
+    /**
+     * Picks [member] in [group] of a Clash profile, and runs that profile if another server was
+     * selected: its server the main group now leads to, or else its first.
+     */
+    suspend fun pick(subscriptionId: String, group: String, member: String) {
+        store.update { state ->
+            val subscription = state.subscriptions.firstOrNull { it.id == subscriptionId } ?: return@update state
+            val profile = subscription.activeProfile ?: return@update state
+            val picks = subscription.picks + (group to member)
+            val own = state.nodes.filter { it.group == subscriptionId }
+            val selected = state.settings.selectedNodeId?.takeIf { id -> own.any { it.id == id } }
+                ?: profile.resolve(picks)?.let { target -> own.firstOrNull { it.profileName == target }?.id }
+                ?: own.firstOrNull()?.id
+                ?: return@update state
+            state.copy(
+                subscriptions = state.subscriptions.map { if (it.id == subscriptionId) it.copy(picks = picks) else it },
+                settings = state.settings.copy(selectedNodeId = selected, autoSelect = false),
+            )
+        }
+    }
+
+    suspend fun setUseProfile(id: String, on: Boolean) {
+        store.update { state -> state.copy(subscriptions = state.subscriptions.map { if (it.id == id) it.copy(useProfile = on) else it }) }
+    }
+
+    /**
+     * Keeps a Clash profile imported from a file or pasted text, with its groups and rules, as a
+     * subscription without a link: its servers form their own group.
+     */
+    suspend fun addProfile(name: String, imported: List<Imported>, profile: ClashProfile): Subscription {
+        val time = now()
+        val subscription = Subscription(newId(), name.trim().ifEmpty { "Profile" }, url = "", autoUpdateHours = 0, updatedAt = time, profile = profile)
+        val added = imported.map { Node(newId(), it.proxy.text("name").orEmpty(), it.proxy, subscription.id, time, it.link) }
+        store.update { state ->
+            val keep = if (state.settings.selectedNodeId == null && added.isNotEmpty()) state.settings.copy(selectedNodeId = added.first().id) else state.settings
+            state.copy(nodes = state.nodes + added, subscriptions = state.subscriptions + subscription, settings = keep)
+        }
+        return subscription
     }
 
     suspend fun updateSettings(transform: (Settings) -> Settings) {
@@ -89,7 +142,7 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
      * Replaces a subscription's servers with a fresh download. A server that is still there keeps
      * its id, so the selected server stays selected across updates.
      */
-    suspend fun refreshed(id: String, fetched: FetchedSubscription, imported: List<Imported>) {
+    suspend fun refreshed(id: String, fetched: FetchedSubscription, imported: List<Imported>, profile: ClashProfile?) {
         val time = now()
         store.update { state ->
             val old = state.nodes.filter { it.group == id }.associateBy(::identity)
@@ -111,6 +164,7 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
                             lastError = null,
                             usage = fetched.usage ?: it.usage,
                             autoUpdateHours = fetched.updateHours ?: it.autoUpdateHours,
+                            profile = profile,
                         )
                     }
                 },

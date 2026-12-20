@@ -2,9 +2,11 @@ package app.kankibox.e2e
 
 import app.kankibox.core.CoreApi
 import app.kankibox.core.RpcClient
+import app.kankibox.importer.ImportResult
 import app.kankibox.importer.Importer
 import app.kankibox.model.Node
 import app.kankibox.model.Settings
+import app.kankibox.model.Subscription
 import app.kankibox.profile.RuntimeProfile
 import app.kankibox.store.AppState
 import app.kankibox.ui.ExitInfo
@@ -53,11 +55,12 @@ class CoreEndToEndTest {
             core.ensureReady()
 
             val importer = Importer(core, home)
-            val imported = inputs!!.listFiles()!!.sorted().flatMap { file ->
+            val results = inputs!!.listFiles()!!.sorted().map { file ->
                 val result = importer.import(file.readText(), file.nameWithoutExtension)
                 assertTrue("${file.name}: ${result.skipped}", result.skipped.isEmpty())
-                result.proxies
+                file to result
             }
+            val imported = results.filter { it.second.profile == null }.flatMap { it.second.proxies }
             val nodes = imported.mapIndexed { i, item -> Node("n$i", item.proxy["name"]!!.jsonPrimitive.content, item.proxy, link = item.link) }
             println("e2e: ${nodes.size} servers: " + nodes.joinToString { "${it.name}=${it.protocolSummary()}" })
             nodes.filter { it.security == "reality" }.forEach { node ->
@@ -80,7 +83,7 @@ class CoreEndToEndTest {
                 }
 
                 nodes.forEach { node ->
-                    controller.select(node.id, auto = false)
+                    controller.select(AppState(nodes = nodes, settings = settings.copy(selectedNodeId = node.id)))
                     val body = core.probeOutboundIp(RuntimeProfile.PROXY, listOf(target), 8000).getOrThrow()
                     assertEquals("${node.name} exit", expected, MainViewModel.parseTrace(body))
                     // The home screen's connection test: a delay test of the main group reaches its pick.
@@ -96,12 +99,51 @@ class CoreEndToEndTest {
 
                 val traffic = withTimeout(10_000) { core.watchTraffic().first { it.totalDown > 0 } }
                 assertTrue(traffic.totalDown > 0)
+
+                clashProfile(core, controller, results.map { it.second }, nodes, settings)
                 core.stopEngine()
             } finally {
                 // Stop watching before the transport closes, so a failure is reported as itself.
                 logs.cancelAndJoin()
             }
         }
+    }
+
+    /**
+     * A Clash profile runs whole: its own groups and rules (with KankiBox's first), the user's picks
+     * reach the core live, and a pick of a server that is gone is left out instead of failing.
+     */
+    private suspend fun clashProfile(core: CoreApi, controller: CoreController, results: List<ImportResult>, others: List<Node>, settings: Settings) {
+        val clash = results.single { it.profile != null }
+        val profile = clash.profile!!
+        assertEquals(listOf("🚀 Proxy", "♻️ Auto", "🎯 Manual"), profile.groupNames)
+        val subscription = Subscription("clash", "Clash", url = "", profile = profile, picks = mapOf("🎯 Manual" to "Gone"))
+        val own = clash.proxies.mapIndexed { i, item -> Node("c$i", item.proxy["name"]!!.jsonPrimitive.content, item.proxy, "clash") }
+        assertEquals(listOf("Trojan YAML", "SS YAML"), own.map(Node::profileName))
+        val state = AppState(nodes = others + own, subscriptions = listOf(subscription), settings = settings.copy(selectedNodeId = own.first().id))
+
+        val running = controller.apply(state)
+        println("e2e: clash profile applied, main ${running.main}, left out ${running.dropped}")
+        assertEquals("clash", running.profileId)
+        assertEquals("🚀 Proxy", running.main)
+        assertEquals(setOf("c0", "c1"), running.nameOf.keys)
+        val viaProfile = core.delayTest(running.main, target!!, 8000)
+        assertTrue("profile main group: ${viaProfile.value}", viaProfile.value > 0)
+        assertEquals(expected, MainViewModel.parseTrace(core.probeOutboundIp(running.main, listOf(target), 8000).getOrThrow()))
+
+        own.forEach { node ->
+            val picked = state.copy(subscriptions = listOf(subscription.copy(picks = profile.picksTo(node.profileName)!!)))
+            controller.select(picked)
+            val groups = withTimeout(10_000) { core.watchGroups().first { it["🎯 Manual"]?.now == node.profileName } }
+            assertEquals("🎯 Manual", groups.getValue("🚀 Proxy").now)
+            assertEquals(listOf("Trojan YAML", "SS YAML"), groups.getValue("♻️ Auto").members)
+            val check = core.delayTest(running.main, target, 8000)
+            assertTrue("${node.name} through the profile: ${check.value}", check.value > 0)
+        }
+
+        // Selecting a server outside the profile goes back to KankiBox's own shape.
+        controller.select(state.copy(settings = settings.copy(selectedNodeId = others.first().id)))
+        assertEquals(RuntimeProfile.PROXY, controller.current?.main)
     }
 
     private fun Node.protocolSummary() = "$type/$transport/$security"

@@ -13,12 +13,16 @@ import kotlinx.serialization.json.jsonPrimitive
  *   ClientHello does not look like Chrome and is blocked on filtered networks.
  * - REALITY always has a browser fingerprint (it cannot run without one).
  * - Protocols that relay UDP do so (games, calls, QUIC), as v2rayNG does.
- * - Every proxy has a readable, bounded name.
+ * - Every proxy has a readable, bounded name (a Clash profile's servers keep theirs).
  */
 object Hardening {
     const val MAX_NAME = 64
 
-    fun apply(proxy: JsonObject): JsonObject {
+    /**
+     * [keepName] keeps the name exactly as written, for servers of a Clash profile: its groups and
+     * rules name them, so a tidied name would no longer match.
+     */
+    fun apply(proxy: JsonObject, keepName: Boolean = false): JsonObject {
         val out = proxy.toMutableMap()
         val type = out.text("type")?.lowercase().orEmpty()
         (out["reality-opts"] as? JsonObject)?.let { reality ->
@@ -26,7 +30,7 @@ object Hardening {
             if (out.text("client-fingerprint").isNullOrEmpty()) out["client-fingerprint"] = JsonPrimitive("chrome")
         }
         if (type in UDP_RELAY && out["udp"] == null) out["udp"] = JsonPrimitive(true)
-        out["name"] = JsonPrimitive(nameOf(out, type))
+        if (!keepName || out.text("name").isNullOrEmpty()) out["name"] = JsonPrimitive(nameOf(out, type))
         return JsonObject(out)
     }
 

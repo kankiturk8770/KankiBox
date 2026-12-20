@@ -2,12 +2,15 @@ package app.kankibox.store
 
 import app.kankibox.importer.FetchedSubscription
 import app.kankibox.importer.Imported
+import app.kankibox.model.ClashProfile
 import app.kankibox.model.Node
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -48,11 +51,11 @@ class LibraryTest {
         val library = Library(store(), now = { 1_000 })
         val sub = library.addSubscription("", "https://panel.example.com/sub/x")
         assertEquals("panel.example.com", sub.name)
-        library.refreshed(sub.id, FetchedSubscription("", "Panel", null, 6), listOf(Imported(proxy("A")), Imported(proxy("B"))))
+        library.refreshed(sub.id, FetchedSubscription("", "Panel", null, 6), listOf(Imported(proxy("A")), Imported(proxy("B"))), null)
         val keep = library.state.value.nodes.first { it.name == "B" }
         library.select(keep.id)
 
-        library.refreshed(sub.id, FetchedSubscription("", null, null, null), listOf(Imported(proxy("B")), Imported(proxy("C"))))
+        library.refreshed(sub.id, FetchedSubscription("", null, null, null), listOf(Imported(proxy("B")), Imported(proxy("C"))), null)
         val state = library.state.value
         assertEquals(listOf("B", "C"), state.nodes.map(Node::name))
         assertEquals(keep.id, state.nodes.first().id)
@@ -66,7 +69,7 @@ class LibraryTest {
         val library = Library(store())
         val manual = library.addNodes(listOf(Imported(proxy("M"))))
         val sub = library.addSubscription("S", "https://example.com/s")
-        library.refreshed(sub.id, FetchedSubscription("", null, null, null), listOf(Imported(proxy("S1"))))
+        library.refreshed(sub.id, FetchedSubscription("", null, null, null), listOf(Imported(proxy("S1"))), null)
         library.select(library.state.value.nodes.first { it.name == "S1" }.id)
         library.deleteSubscription(sub.id)
         assertEquals(listOf("M"), library.state.value.nodes.map(Node::name))
@@ -89,6 +92,61 @@ class LibraryTest {
         assertEquals(listOf("B", "A copy", "A port"), state.nodes.map(Node::name))
         assertEquals(added[2].id, state.settings.selectedNodeId)
         assertEquals(0, library.deleteDuplicates())
+    }
+
+    private val profile = ClashProfile(
+        groups = listOf(
+            buildJsonObject { put("name", "Proxy"); put("type", "select"); put("proxies", buildJsonArray { add("Auto"); add("Pick") }) },
+            buildJsonObject { put("name", "Auto"); put("type", "url-test"); put("proxies", buildJsonArray { add("A"); add("B") }) },
+            buildJsonObject { put("name", "Pick"); put("type", "select"); put("proxies", buildJsonArray { add("A"); add("B") }) },
+        ),
+        rules = listOf("MATCH,Proxy"),
+    )
+
+    @Test
+    fun `a clash profile from a file is kept with its servers, and selecting one points its groups at it`() = runBlocking {
+        val library = Library(store(), now = { 5_000 })
+        val manual = library.addNodes(listOf(Imported(proxy("M")))).single()
+        val local = library.addProfile("work", listOf(Imported(proxy("A")), Imported(proxy("B"))), profile)
+        val state = library.state.value
+        assertTrue(local.isLocal)
+        assertEquals(0, local.autoUpdateHours)
+        assertEquals(listOf(local.id, local.id), state.nodes.filter { it.group != Node.MANUAL }.map(Node::group))
+        assertEquals("the first import stays selected", manual.id, state.settings.selectedNodeId)
+        assertNull(state.activeProfile())
+
+        val b = state.nodes.first { it.name == "B" }
+        library.select(b.id)
+        val selected = library.state.value
+        assertEquals(local.id, selected.activeProfile()?.id)
+        assertEquals(mapOf("Proxy" to "Pick", "Pick" to "B"), selected.subscriptions.single().picks)
+        assertEquals(b.id, selected.choice().node?.id)
+    }
+
+    @Test
+    fun `picking in a profile's group runs that profile and keeps the pick across a refresh`() = runBlocking {
+        val library = Library(store())
+        val manual = library.addNodes(listOf(Imported(proxy("M")))).single()
+        val sub = library.addSubscription("S", "https://example.com/s")
+        library.refreshed(sub.id, FetchedSubscription("", null, null, null), listOf(Imported(proxy("A")), Imported(proxy("B"))), profile)
+        assertEquals(manual.id, library.state.value.settings.selectedNodeId)
+
+        library.pick(sub.id, "Proxy", "Auto")
+        var state = library.state.value
+        assertEquals(sub.id, state.activeProfile()?.id)
+        assertEquals("Auto", state.choice().target)
+        assertNull(state.choice().node)
+
+        library.refreshed(sub.id, FetchedSubscription("", null, null, null), listOf(Imported(proxy("A")), Imported(proxy("B"))), profile)
+        state = library.state.value
+        assertEquals(mapOf("Proxy" to "Auto"), state.subscriptions.single().picks)
+        assertEquals(sub.id, state.activeProfile()?.id)
+
+        library.setUseProfile(sub.id, false)
+        assertNull(library.state.value.activeProfile())
+        // A pick in a profile that is off changes nothing.
+        library.pick(sub.id, "Proxy", "Pick")
+        assertEquals(mapOf("Proxy" to "Auto"), library.state.value.subscriptions.single().picks)
     }
 
     @Test

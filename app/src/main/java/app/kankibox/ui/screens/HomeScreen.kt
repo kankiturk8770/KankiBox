@@ -35,6 +35,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -68,9 +70,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.kankibox.R
 import app.kankibox.app.Delay
+import app.kankibox.core.ServiceCheck
 import app.kankibox.core.Traffic
+import app.kankibox.store.choice
 import app.kankibox.ui.ConnectionCheck
 import app.kankibox.ui.MainViewModel
+import app.kankibox.ui.Page
 import app.kankibox.ui.components.DelayBadge
 import app.kankibox.ui.components.GlassCard
 import app.kankibox.ui.components.NodeBadges
@@ -85,15 +90,18 @@ import app.kankibox.vpn.VpnState
 import kotlinx.coroutines.delay
 
 @Composable
-fun HomeScreen(model: MainViewModel, onConnect: () -> Unit, onServers: () -> Unit) {
+fun HomeScreen(model: MainViewModel, onConnect: () -> Unit, open: (Page) -> Unit, onServers: () -> Unit) {
     val app by model.state.collectAsState()
     val vpn by model.vpn.collectAsState()
     val traffic by model.traffic.collectAsState()
     val delays by model.delays.collectAsState()
     val check by model.check.collectAsState()
+    val services by model.services.collectAsState()
     val settings = app.settings
-    val auto = settings.autoSelect && app.nodes.size > 1
-    val node = app.nodes.firstOrNull { it.id == settings.selectedNodeId }
+    val choice = app.choice()
+    val auto = choice.auto
+    val node = choice.node
+    val profile = choice.profile
     val connected = vpn is VpnState.Connected
 
     Column(
@@ -124,18 +132,27 @@ fun HomeScreen(model: MainViewModel, onConnect: () -> Unit, onServers: () -> Uni
         }
         Spacer(Modifier.height(24.dp))
 
-        GlassCard(Modifier.fillMaxWidth(), padding = 0.dp, onClick = onServers) {
+        // With a Clash profile running, the card opens its groups: that is where its route is chosen.
+        GlassCard(Modifier.fillMaxWidth(), padding = 0.dp, onClick = if (profile != null) ({ open(Page.Groups(profile.id)) }) else onServers) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         when {
                             auto -> stringResource(R.string.auto_select)
                             node != null -> node.name
+                            choice.target != null -> choice.target
                             else -> stringResource(R.string.home_no_server)
                         },
                         style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = if (node == null && !auto) Kanki.TextDim else Kanki.Text,
+                        color = if (auto || node != null || choice.target != null) Kanki.Text else Kanki.TextDim,
                     )
+                    profile?.let {
+                        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.AccountTree, null, Modifier.size(14.dp), tint = Kanki.Violet)
+                            Spacer(Modifier.width(6.dp))
+                            Text(it.name, style = MaterialTheme.typography.bodySmall, color = Kanki.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                     if (node != null && !auto) {
                         Spacer(Modifier.height(8.dp))
                         NodeBadges(node)
@@ -144,7 +161,8 @@ fun HomeScreen(model: MainViewModel, onConnect: () -> Unit, onServers: () -> Uni
                 if (node != null && !auto) DelayBadge(delays[node.id])
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Kanki.TextFaint)
             }
-            if (app.nodes.size > 1) {
+            // A profile has its own automatic groups; KankiBox's own auto pick is for its own servers.
+            if (app.nodes.size > 1 && profile == null) {
                 RowDivider()
                 Row(
                     Modifier.fillMaxWidth().clickable { model.setAutoSelect(!settings.autoSelect) }.padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
@@ -160,6 +178,8 @@ fun HomeScreen(model: MainViewModel, onConnect: () -> Unit, onServers: () -> Uni
             Column {
                 Spacer(Modifier.height(12.dp))
                 ConnectionCard(check, model::checkConnection)
+                Spacer(Modifier.height(12.dp))
+                ServicesCard(services) { open(Page.Services) }
                 Spacer(Modifier.height(12.dp))
                 TrafficRow(traffic)
             }
@@ -287,6 +307,26 @@ private fun ConnectionCard(check: ConnectionCheck?, onCheck: () -> Unit) {
                 is ConnectionCheck.Passed -> DelayBadge(Delay.Ms(check.delayMs))
                 else -> Icon(Icons.Rounded.Refresh, stringResource(R.string.check_tap), tint = Kanki.TextFaint)
             }
+        }
+    }
+}
+
+/** The way to the service check: after one ran, how many services work. */
+@Composable
+private fun ServicesCard(services: Map<String, ServiceCheck>, onOpen: () -> Unit) {
+    GlassCard(Modifier.fillMaxWidth(), onClick = onOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Apps, null, tint = Kanki.Cyan)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.services), style = MaterialTheme.typography.bodyLarge)
+                val working = services.values.count { ServiceState.of(it.status) == ServiceState.WORKS }
+                Text(
+                    if (services.isEmpty()) stringResource(R.string.services_hint) else stringResource(R.string.services_summary, working, services.size),
+                    style = MaterialTheme.typography.bodySmall, color = Kanki.TextDim,
+                )
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Kanki.TextFaint)
         }
     }
 }

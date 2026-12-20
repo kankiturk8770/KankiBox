@@ -1,14 +1,19 @@
 package app.kankibox.profile
 
+import app.kankibox.model.ClashProfile
 import app.kankibox.model.DnsMode
 import app.kankibox.model.Node
 import app.kankibox.model.RoutingMode
 import app.kankibox.model.Settings
+import app.kankibox.model.Subscription
+import app.kankibox.model.text
+import app.kankibox.store.AppState
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.JsonArrayBuilder
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -21,10 +26,27 @@ data class GeoFiles(val geoip: Boolean, val geosite: Boolean)
 /**
  * The profile the core runs, built from the user's [Settings] and nodes. [nameOf] maps a node id
  * to its proxy name in the profile, which is unique even when two nodes share a display name.
+ *
+ * Two shapes, one safety layer: KankiBox's own (one [PROXY] select group over every server, and
+ * [AUTO]), or, when the selected server's subscription is a Clash profile that is on, that
+ * profile's own groups, rules and providers ([profileId]; only its servers are in it). Either way
+ * DNS, sniffing, the TUN side and the first rules (ads, the user's rules, private ranges, Iran) are
+ * KankiBox's. [main] is the group traffic goes to by default, as the connection test reaches it.
  */
-class RuntimeProfile private constructor(val json: JsonObject, val nameOf: Map<String, String>) {
-    /** The `proxy.select` choice for the main group: the chosen node, or [AUTO] when asked. */
-    fun selection(settings: Settings): Map<String, String> {
+class RuntimeProfile private constructor(
+    val json: JsonObject,
+    val nameOf: Map<String, String>,
+    val main: String,
+    val profileId: String?,
+    private val plan: ClashPlan?,
+) {
+    /** What the core should have picked: the main group's server or [AUTO], or a profile's picks. */
+    fun selection(state: AppState): Map<String, String> {
+        if (plan != null) {
+            val picks = state.subscriptions.firstOrNull { it.id == profileId }?.picks.orEmpty()
+            return picks.filter { (group, member) -> plan.canPick(group, member) }
+        }
+        val settings = state.settings
         val chosen = settings.selectedNodeId?.let(nameOf::get)
         val target = when {
             settings.autoSelect && nameOf.size > 1 -> AUTO
@@ -33,6 +55,9 @@ class RuntimeProfile private constructor(val json: JsonObject, val nameOf: Map<S
         }
         return mapOf(PROXY to target)
     }
+
+    /** What a Clash profile lost to servers and providers that are gone; empty for KankiBox's own shape. */
+    val dropped: List<String> get() = plan?.dropped.orEmpty()
 
     companion object {
         const val PROXY = "PROXY"
@@ -48,33 +73,79 @@ class RuntimeProfile private constructor(val json: JsonObject, val nameOf: Map<S
             "time.*.com", "time.*.gov", "+.ntp.org", "+.pool.ntp.org", "+.stun.*.*", "+.stun.*.*.*",
         )
 
-        fun build(settings: Settings, nodes: List<Node>, geo: GeoFiles): RuntimeProfile {
-            val names = uniqueNames(nodes)
+        /** [active] is the subscription whose Clash profile runs, from [AppState.activeProfile]; null for KankiBox's own shape. */
+        fun build(settings: Settings, nodes: List<Node>, geo: GeoFiles, active: Subscription? = null): RuntimeProfile {
+            val profile = active?.activeProfile?.takeIf { it.groups.isNotEmpty() }
+            if (active != null && profile != null) return buildProfile(settings, nodes.filter { it.group == active.id }, geo, active.id, profile)
+            val names = uniqueNames(nodes, setOf(PROXY, AUTO) + ClashPlan.BUILTINS, Node::name)
             val proxyNames = nodes.map { names.getValue(it.id) }
             val json = buildJsonObject {
-                put("mode", settings.routing.name.lowercase())
-                put("log-level", settings.logLevel)
-                put("ipv6", settings.ipv6)
-                put("unified-delay", true)
-                put("tcp-concurrent", true)
-                put("allow-lan", settings.localProxy && settings.allowLan)
-                if (settings.localProxy) {
-                    put("mixed-port", settings.localProxyPort)
-                    put("bind-address", if (settings.allowLan) "*" else "127.0.0.1")
-                }
-                put("sniffer", sniffer(settings))
-                put("dns", dns(settings))
-                put("proxies", JsonArray(nodes.map { node -> JsonObject(node.proxy + ("name" to JsonPrimitive(names.getValue(node.id)))) }))
+                general(settings)
+                put("proxies", proxies(nodes, names, outbounds = names.values.toSet()))
                 put("proxy-groups", groups(proxyNames, settings))
-                putJsonArray("rules") { addStrings(rules(settings, geo)) }
+                putJsonArray("rules") { addStrings(rules(settings, geo, PROXY)) }
             }
-            return RuntimeProfile(json, names)
+            return RuntimeProfile(json, names, PROXY, null, null)
         }
 
-        private fun uniqueNames(nodes: List<Node>): Map<String, String> {
-            val taken = mutableSetOf(PROXY, AUTO, "DIRECT", "REJECT", "GLOBAL")
+        /** A Clash profile's servers, groups, providers and rules, behind KankiBox's own first rules. */
+        private fun buildProfile(settings: Settings, nodes: List<Node>, geo: GeoFiles, id: String, profile: ClashProfile): RuntimeProfile {
+            // A profile's groups and rules name its servers as written, not as the list shows them.
+            val names = uniqueNames(nodes, profile.groupNames.toSet() + ClashPlan.BUILTINS) { it.profileName }
+            val plan = ClashPlan.of(profile, names.values.toSet())
+            val json = buildJsonObject {
+                general(settings)
+                put("proxies", proxies(nodes, names, outbounds = names.values.toSet() + profile.groupNames + ClashPlan.BUILTINS))
+                put("proxy-groups", JsonArray(plan.groups))
+                if (plan.proxyProviders.isNotEmpty()) put("proxy-providers", JsonObject(plan.proxyProviders))
+                if (plan.ruleProviders.isNotEmpty()) put("rule-providers", JsonObject(plan.ruleProviders))
+                if (plan.subRules.isNotEmpty()) put("sub-rules", JsonObject(plan.subRules.mapValues { (_, rules) -> JsonArray(rules.map(::JsonPrimitive)) }))
+                putJsonArray("rules") {
+                    addStrings(rules(settings, geo, plan.main).dropLast(1))
+                    addStrings(plan.rules)
+                }
+            }
+            return RuntimeProfile(json, names, plan.main, id, plan)
+        }
+
+        private fun JsonObjectBuilder.general(settings: Settings) {
+            put("mode", settings.routing.name.lowercase())
+            put("log-level", settings.logLevel)
+            put("ipv6", settings.ipv6)
+            put("unified-delay", true)
+            put("tcp-concurrent", true)
+            put("allow-lan", settings.localProxy && settings.allowLan)
+            if (settings.localProxy) {
+                put("mixed-port", settings.localProxyPort)
+                put("bind-address", if (settings.allowLan) "*" else "127.0.0.1")
+            }
+            put("sniffer", sniffer(settings))
+            put("dns", dns(settings))
+        }
+
+        /**
+         * The servers under their profile names. A `dialer-proxy` (a chain through another server or
+         * group) is given the name that server has here; one that is gone is dropped.
+         */
+        private fun proxies(nodes: List<Node>, names: Map<String, String>, outbounds: Set<String>): JsonArray {
+            val renamed = nodes.groupBy(Node::group).mapValues { (_, same) ->
+                same.associate { it.profileName to names.getValue(it.id) }
+            }
+            return JsonArray(nodes.map { node ->
+                val out = node.proxy.toMutableMap()
+                out["name"] = JsonPrimitive(names.getValue(node.id))
+                node.proxy.text("dialer-proxy")?.let { via ->
+                    val target = renamed[node.group]?.get(via) ?: via.takeIf(outbounds::contains)
+                    if (target == null) out.remove("dialer-proxy") else out["dialer-proxy"] = JsonPrimitive(target)
+                }
+                JsonObject(out)
+            })
+        }
+
+        private fun uniqueNames(nodes: List<Node>, reserved: Set<String>, nameOf: (Node) -> String): Map<String, String> {
+            val taken = reserved.toMutableSet()
             return nodes.associate { node ->
-                val base = node.name.ifBlank { node.type }
+                val base = nameOf(node).ifBlank { node.type }
                 var name = base
                 var n = 2
                 while (!taken.add(name)) name = "$base (${n++})"
@@ -132,9 +203,10 @@ class RuntimeProfile private constructor(val json: JsonObject, val nameOf: Map<S
             }
         }
 
-        private fun rules(settings: Settings, geo: GeoFiles): List<String> = buildList {
+        /** KankiBox's rules, ending in `MATCH` to [main]; the user's rules name the main group as `PROXY`. */
+        private fun rules(settings: Settings, geo: GeoFiles, main: String): List<String> = buildList {
             if (settings.blockAds && geo.geosite) add("GEOSITE,category-ads-all,REJECT")
-            addAll(settings.customRules)
+            settings.customRules.forEach { rule -> add(if (main == PROXY) rule else toMain(rule, main)) }
             PRIVATE_V4.forEach { add("IP-CIDR,$it,DIRECT,no-resolve") }
             PRIVATE_V6.forEach { add("IP-CIDR6,$it,DIRECT,no-resolve") }
             if (settings.iranDirect) {
@@ -142,7 +214,12 @@ class RuntimeProfile private constructor(val json: JsonObject, val nameOf: Map<S
                 if (geo.geosite) add("GEOSITE,category-ir,DIRECT")
                 if (geo.geoip) add("GEOIP,IR,DIRECT")
             }
-            add("MATCH,$PROXY")
+            add("MATCH,$main")
+        }
+
+        private fun toMain(rule: String, main: String): String {
+            val parts = rule.split(',')
+            return if (parts.getOrNull(2) == PROXY) (parts.take(2) + main + parts.drop(3)).joinToString(",") else rule
         }
 
         private fun isPlainIp(server: String): Boolean = server.all { it.isDigit() || it == '.' } || (':' in server && '/' !in server)

@@ -23,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import app.kankibox.R
 import app.kankibox.model.Subscription
 import app.kankibox.ui.MainViewModel
+import app.kankibox.ui.Page
 import app.kankibox.ui.components.GlassCard
 import app.kankibox.ui.components.PageBar
 import app.kankibox.ui.theme.Kanki
@@ -49,7 +51,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun SubscriptionsScreen(model: MainViewModel, onBack: () -> Unit) {
+fun SubscriptionsScreen(model: MainViewModel, open: (Page) -> Unit, onBack: () -> Unit) {
     val app by model.state.collectAsState()
     val busy by model.busy.collectAsState()
     var editing by remember { mutableStateOf<Subscription?>(null) }
@@ -59,7 +61,7 @@ fun SubscriptionsScreen(model: MainViewModel, onBack: () -> Unit) {
             if ("refresh:all" in busy) {
                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
             } else {
-                IconButton(model::refreshAll, enabled = app.subscriptions.isNotEmpty()) { Icon(Icons.Rounded.Refresh, stringResource(R.string.update_all)) }
+                IconButton(model::refreshAll, enabled = app.subscriptions.any { !it.isLocal }) { Icon(Icons.Rounded.Refresh, stringResource(R.string.update_all)) }
             }
         }
         if (app.subscriptions.isEmpty()) {
@@ -68,7 +70,14 @@ fun SubscriptionsScreen(model: MainViewModel, onBack: () -> Unit) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(app.subscriptions, key = { it.id }) { subscription ->
                 val count = app.nodes.count { it.group == subscription.id }
-                SubscriptionCard(subscription, count, "refresh:${subscription.id}" in busy, { model.refresh(subscription.id) }, { editing = subscription }, { deleting = subscription })
+                SubscriptionCard(
+                    subscription, count, "refresh:${subscription.id}" in busy,
+                    onRefresh = { model.refresh(subscription.id) },
+                    onEdit = { editing = subscription },
+                    onDelete = { deleting = subscription },
+                    onGroups = { open(Page.Groups(subscription.id)) },
+                    onUseProfile = { on -> model.setUseProfile(subscription.id, on) },
+                )
             }
         }
     }
@@ -80,13 +89,15 @@ fun SubscriptionsScreen(model: MainViewModel, onBack: () -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(name, { name = it.take(MainViewModel.MAX_NAME) }, label = { Text(stringResource(R.string.name)) }, singleLine = true)
-                    OutlinedTextField(url, { url = it.trim() }, label = { Text(stringResource(R.string.subscription_url)) }, singleLine = true)
-                    OutlinedTextField(hours, { hours = it.filter(Char::isDigit).take(4) }, label = { Text(stringResource(R.string.auto_update_hours)) }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    if (!subscription.isLocal) {
+                        OutlinedTextField(url, { url = it.trim() }, label = { Text(stringResource(R.string.subscription_url)) }, singleLine = true)
+                        OutlinedTextField(hours, { hours = it.filter(Char::isDigit).take(4) }, label = { Text(stringResource(R.string.auto_update_hours)) }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    }
                 }
             },
             confirmButton = {
-                TextButton({ model.editSubscription(subscription.id, name, url, hours.toIntOrNull() ?: 0); editing = null }, enabled = url.startsWith("https://", true)) {
+                TextButton({ model.editSubscription(subscription.id, name, url, hours.toIntOrNull() ?: 0); editing = null }, enabled = subscription.isLocal || url.startsWith("https://", true)) {
                     Text(stringResource(R.string.save))
                 }
             },
@@ -101,14 +112,37 @@ fun SubscriptionsScreen(model: MainViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SubscriptionCard(subscription: Subscription, count: Int, refreshing: Boolean, onRefresh: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun SubscriptionCard(
+    subscription: Subscription,
+    count: Int,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onGroups: () -> Unit,
+    onUseProfile: (Boolean) -> Unit,
+) {
     GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(subscription.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(pluralStringResource(R.plurals.servers_count, count, count), style = MaterialTheme.typography.bodySmall, color = Kanki.TextDim)
+                Text(
+                    buildString {
+                        append(pluralStringResource(R.plurals.servers_count, count, count))
+                        subscription.profile?.let { profile ->
+                            append("   ·   ")
+                            append(pluralStringResource(R.plurals.groups_count, profile.groups.size, profile.groups.size))
+                        }
+                        if (subscription.isLocal) append("   ·   ${stringResource(R.string.profile_local)}")
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = Kanki.TextDim,
+                )
             }
-            if (refreshing) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) else IconButton(onRefresh) { Icon(Icons.Rounded.Refresh, stringResource(R.string.update)) }
+            when {
+                subscription.isLocal -> Unit
+                refreshing -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                else -> IconButton(onRefresh) { Icon(Icons.Rounded.Refresh, stringResource(R.string.update)) }
+            }
             IconButton(onEdit) { Icon(Icons.Rounded.Edit, stringResource(R.string.edit)) }
             IconButton(onDelete) { Icon(Icons.Rounded.Delete, stringResource(R.string.delete), tint = Kanki.Red) }
         }
@@ -128,7 +162,14 @@ private fun SubscriptionCard(subscription: Subscription, count: Int, refreshing:
                 style = MaterialTheme.typography.bodySmall, color = Kanki.TextDim,
             )
         }
-        if (subscription.updatedAt > 0) {
+        if (subscription.profile != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.use_profile), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Kanki.TextDim)
+                if (subscription.useProfile) TextButton(onGroups) { Text(stringResource(R.string.groups)) }
+                Switch(subscription.useProfile, onUseProfile)
+            }
+        }
+        if (subscription.updatedAt > 0 && !subscription.isLocal) {
             Text(stringResource(R.string.updated_at, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(subscription.updatedAt))),
                 style = MaterialTheme.typography.bodySmall, color = Kanki.TextFaint)
         }
