@@ -1,7 +1,7 @@
 package app.kankibox.store
 
-import android.util.Log
 import app.kankibox.core.CoreJson
+import app.kankibox.util.AppLog
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,7 +73,7 @@ class StateStore(private val file: File, private val sealer: Sealer, private val
         // unselected. Repaired once, and saved.
         val repaired = saved.repaired()
         if (repaired != saved) {
-            Log.w(TAG, "store: repaired saved state (${saved.nodes.size - saved.nodes.distinctBy { it.id }.size} shared ids)")
+            AppLog.w("store: repaired saved state (${saved.nodes.size - saved.nodes.distinctBy { it.id }.size} shared ids)")
             write(repaired)
         }
         return repaired
@@ -81,14 +81,10 @@ class StateStore(private val file: File, private val sealer: Sealer, private val
 
     /** Keeps the unreadable file for inspection and starts empty instead of failing every launch. */
     private fun setAside(reason: String, error: Exception): AppState {
-        Log.e(TAG, "store: saved state $reason", error)
+        AppLog.e("store: saved state $reason; set aside, starting fresh", error)
         val aside = File(file.parentFile, "${file.name}.unreadable")
         if (!file.renameTo(aside)) throw IOException("Saved state $reason and cannot be moved aside", error)
         loadProblem = "Saved servers and settings $reason; starting fresh."
         return AppState()
-    }
-
-    private companion object {
-        const val TAG = "KankiBox"
     }
 }

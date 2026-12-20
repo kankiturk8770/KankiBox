@@ -241,6 +241,8 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
     companion object {
         const val PROTOCOL = 1
         const val CLIENT_VERSION = "0.1.0"
+        /** The Concord release `scripts/build-core.sh` pins. */
+        const val CORE_VERSION = "v0.1.0+3"
         private const val APPLY_TIMEOUT_MS = 60_000L
         private const val GEO_TIMEOUT_MS = 180_000L
         private const val RPC_SLACK_MS = 5_000L

@@ -5,6 +5,7 @@ import app.kankibox.importer.Importer
 import app.kankibox.importer.SubscriptionFetcher
 import app.kankibox.model.Subscription
 import app.kankibox.store.Library
+import app.kankibox.util.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,12 +25,17 @@ class Subscriptions(private val library: Library, private val importer: Importer
     /** @throws ImportException with a readable message; the error is also kept on the subscription. */
     suspend fun refresh(id: String): Int = lock.withLock {
         val subscription = library.state.value.subscriptions.firstOrNull { it.id == id } ?: throw ImportException("This subscription was removed")
+        // The URL carries the user's token: only the subscription's name goes in the log.
+        AppLog.i("subscription '${subscription.name}': downloading")
         try {
             val fetched = withContext(Dispatchers.IO) { fetcher.fetch(subscription.url) }
+            AppLog.i("subscription '${subscription.name}': downloaded ${fetched.body.length} chars")
             val result = importer.import(fetched.body, subscription.name)
             library.refreshed(id, fetched, result.proxies)
+            AppLog.i("subscription '${subscription.name}': ${result.proxies.size} servers")
             result.proxies.size
         } catch (error: ImportException) {
+            AppLog.w("subscription '${subscription.name}': update failed: ${error.message}")
             library.refreshFailed(id, error.message.orEmpty())
             throw error
         }

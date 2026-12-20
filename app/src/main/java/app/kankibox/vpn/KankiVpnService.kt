@@ -13,7 +13,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
 import app.kankibox.R
 import app.kankibox.app.graph
 import app.kankibox.core.CoreCallException
@@ -22,6 +21,7 @@ import app.kankibox.core.NativeCore
 import app.kankibox.core.TunSpec
 import app.kankibox.core.resubscribing
 import app.kankibox.store.AppState
+import app.kankibox.util.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,11 +79,12 @@ class KankiVpnService : VpnService() {
     }
 
     override fun onRevoke() {
+        AppLog.w("vpn: Android revoked the VPN (another VPN app started, or the permission was taken back)")
         enqueue(Command.Stop(getString(R.string.error_revoked)))
     }
 
     private fun enqueue(command: Command) {
-        if (commands.trySend(command).isFailure) Log.w(TAG, "vpn: command queue full or closed, dropped $command")
+        if (commands.trySend(command).isFailure) AppLog.w("vpn: command queue full or closed, dropped $command")
     }
 
     override fun onDestroy() {
@@ -98,6 +99,7 @@ class KankiVpnService : VpnService() {
 
     override fun onLowMemory() {
         super.onLowMemory()
+        AppLog.w("vpn: system is low on memory, asking the core to release some")
         scope.launch { runCatchingCore("release memory") { graph.core.releaseMemory() } }
     }
 
@@ -114,24 +116,34 @@ class KankiVpnService : VpnService() {
         publish(VpnState.Connecting)
         graph.store.ensureLoaded()
         val state = graph.store.state.value
+        val settings = state.settings
+        AppLog.i("vpn: connecting: ${state.nodes.size} servers, server '${selectedName(state).orEmpty()}', routing ${settings.routing}, DNS ${settings.dnsMode}, IPv6 ${settings.ipv6}")
         if (state.nodes.isEmpty()) return fail(getString(R.string.error_no_servers))
+        var step = "start the core"
         try {
             val core = graph.core
             core.ensureReady()
+            step = "give the core socket protection"
             if (!NativeCore.setPlatformHost(AndroidPlatformHost(this, connectivity, packageManager))) {
                 throw CoreUnavailableException("The core did not accept the platform host")
             }
+            step = "apply the profile"
             graph.controller.apply(state)
+            step = "start the engine"
             core.startEngine()
-            val tun = TunConfig.from(state.settings, packageName)
+            step = "open the tunnel"
+            val tun = TunConfig.from(settings, packageName)
             val handle = establish(tun)
+            AppLog.i("vpn: tunnel open: MTU ${tun.mtu}, ${tun.coreAddresses.joinToString()}, per-app ${settings.perAppMode} (${settings.perAppPackages.size} apps)")
+            step = "start the tunnel in the core"
             core.startTun(TunSpec(handle, tun.mtu, tun.coreAddresses, TunConfig.CORE_DNS))
             running = Running(watch(state), followNetworks())
+            AppLog.i("vpn: connected")
             publish(VpnState.Connected(selectedName(state).orEmpty(), SystemClock.elapsedRealtime()))
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            Log.e(TAG, "vpn: connect failed", error)
+            AppLog.e("vpn: connect failed at: $step", error)
             withContext(NonCancellable) { teardown(running) }
             running = null
             fail(userMessage(error))
@@ -165,7 +177,7 @@ class KankiVpnService : VpnService() {
         try {
             add(name)
         } catch (error: PackageManager.NameNotFoundException) {
-            Log.i(TAG, "vpn: per-app list skips uninstalled $name")
+            AppLog.i("vpn: per-app list skips uninstalled $name")
         }
     }
 
@@ -198,13 +210,18 @@ class KankiVpnService : VpnService() {
     private suspend fun reapply() {
         val state = graph.store.state.value
         // With no server left the profile would send everything direct while the app shows a VPN.
-        if (state.nodes.isEmpty()) return disconnect(getString(R.string.error_no_servers))
+        if (state.nodes.isEmpty()) {
+            AppLog.w("vpn: the last server was deleted, disconnecting")
+            return disconnect(getString(R.string.error_no_servers))
+        }
+        AppLog.i("vpn: servers or settings changed, applying without reconnecting")
         runCatchingCore("re-apply") { graph.controller.apply(state) }
         showSelected(state)
     }
 
     private suspend fun select() {
         val state = graph.store.state.value
+        AppLog.i("vpn: switching to '${selectedName(state).orEmpty()}'")
         runCatchingCore("select") { graph.controller.select(state.settings.selectedNodeId, state.settings.autoSelect) }
         showSelected(state)
     }
@@ -231,11 +248,15 @@ class KankiVpnService : VpnService() {
                 val changed = last != null && network != last
                 last = network
                 val dns = link.dnsServers.mapNotNull { it.hostAddress }.map { if (':' in it) "[$it]:53" else "$it:53" }
+                AppLog.i("network: ${transportOf(network)} (${link.interfaceName.orEmpty()}), ${dns.size} DNS servers${if (changed) ", switched: resetting connections" else ""}")
                 scope.launch { runCatchingCore("network update") { graph.core.networkChanged(dns, changed) } }
             }
 
             override fun onLost(network: Network) {
-                if (network == last) setUnderlyingNetworks(null)
+                if (network == last) {
+                    AppLog.w("network: lost the network under the tunnel; waiting for another")
+                    setUnderlyingNetworks(null)
+                }
             }
         }
         val request = NetworkRequest.Builder()
@@ -254,6 +275,7 @@ class KankiVpnService : VpnService() {
     }
 
     private suspend fun disconnect(reason: String?) {
+        AppLog.i("vpn: disconnecting${reason?.let { ": $it" }.orEmpty()}")
         val held = running
         if (held != null) {
             publish(VpnState.Disconnecting)
@@ -272,15 +294,17 @@ class KankiVpnService : VpnService() {
             try {
                 connectivity.unregisterNetworkCallback(callback)
             } catch (error: IllegalArgumentException) {
-                Log.w(TAG, "vpn: network callback was not registered", error)
+                AppLog.w("vpn: network callback was not registered", error)
             }
         }
         runCatchingCore("stop tun") { graph.core.stopTun() }
         runCatchingCore("stop engine") { graph.core.stopEngine() }
-        if (!NativeCore.setPlatformHost(null)) Log.w(TAG, "vpn: core refused to clear the platform host")
+        // Without its library the core never ran, and there is no host to clear.
+        if (NativeCore.loadError == null && !NativeCore.setPlatformHost(null)) AppLog.w("vpn: core refused to clear the platform host")
     }
 
     private fun fail(message: String) {
+        AppLog.e("vpn: failed: $message")
         publish(VpnState.Failed(message))
         stopForeground(STOP_FOREGROUND_DETACH)
         notifications.show(notifications.build(VpnState.Failed(message)))
@@ -298,6 +322,17 @@ class KankiVpnService : VpnService() {
             startForeground(VpnNotifications.ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
             startForeground(VpnNotifications.ID, notification)
+        }
+    }
+
+    /** Wi-Fi, mobile data, Ethernet…: for the log. */
+    private fun transportOf(network: Network): String {
+        val caps = connectivity.getNetworkCapabilities(network) ?: return "network"
+        return when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile data"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "network"
         }
     }
 
@@ -323,14 +358,13 @@ class KankiVpnService : VpnService() {
         } catch (error: CancellationException) {
             throw error
         } catch (error: CoreCallException) {
-            Log.w(TAG, "vpn: $step failed: ${error.message}")
+            AppLog.w("vpn: $step failed", error)
         } catch (error: CoreUnavailableException) {
-            Log.w(TAG, "vpn: $step failed: core unavailable")
+            AppLog.w("vpn: $step failed: core unavailable", error)
         }
     }
 
     private companion object {
-        const val TAG = "KankiBox"
         const val COMMAND_QUEUE = 8
     }
 }

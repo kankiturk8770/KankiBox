@@ -5,6 +5,7 @@ import app.kankibox.profile.GeoFiles
 import app.kankibox.profile.RuntimeProfile
 import app.kankibox.store.AppState
 import app.kankibox.store.writeAtomically
+import app.kankibox.util.AppLog
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -21,12 +22,19 @@ class CoreController(private val core: CoreApi, private val home: File) {
 
     /** Builds the profile from [state], writes it and hands it to the core, live: no reconnect. */
     suspend fun apply(state: AppState): RuntimeProfile = lock.withLock {
-        val profile = RuntimeProfile.build(state.settings, state.nodes, geoFiles())
+        val geo = geoFiles()
+        val profile = RuntimeProfile.build(state.settings, state.nodes, geo)
         val file = File(home, PROFILE)
         file.writeAtomically(profile.json.toString().toByteArray())
         val settings = state.settings
         // The core opens the path as given, from the app process's working directory (`/`): absolute only.
-        core.applyConfig(file.absolutePath, profile.selection(settings), settings.testUrl, settings.delayTimeoutMs.toLong())
+        val warnings = core.applyConfig(file.absolutePath, profile.selection(settings), settings.testUrl, settings.delayTimeoutMs.toLong())
+        AppLog.i(
+            "core: profile applied: ${state.nodes.size} servers, mode ${settings.routing}, selected ${profile.selection(settings)[RuntimeProfile.PROXY] ?: "none"}, " +
+                "geoip ${geo.geoip}, geosite ${geo.geosite}, ${warnings.size} warnings",
+        )
+        // A quarantined server is one the core refused to run: the user must see why.
+        warnings.forEach { AppLog.w("core: profile ${it.level} ${it.code.orEmpty()} ${it.path}: ${it.message}") }
         current = profile
         profile
     }

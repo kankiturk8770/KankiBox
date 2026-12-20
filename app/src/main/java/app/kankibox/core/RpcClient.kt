@@ -1,5 +1,6 @@
 package app.kankibox.core
 
+import app.kankibox.util.AppLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
@@ -31,7 +32,10 @@ interface FrameTransport {
 }
 
 object NativeTransport : FrameTransport {
-    override fun open(receiver: FrameReceiver): Long = NativeCore.openSession(receiver)
+    override fun open(receiver: FrameReceiver): Long {
+        NativeCore.loadError?.let { throw CoreUnavailableException("the core library did not load", it) }
+        return NativeCore.openSession(receiver)
+    }
 
     override fun send(session: Long, frame: ByteArray): Boolean = NativeCore.sendFrame(session, frame)
 
@@ -194,7 +198,7 @@ class RpcClient(private val transport: FrameTransport) {
                 CoreJson.parseToJsonElement(frame.decodeToString()).jsonObject
             } catch (error: IllegalArgumentException) {
                 // A frame that is not JSON is a core bug: report it, keep the session for the rest.
-                android.util.Log.e("KankiBox", "rpc: dropped a frame that is not JSON (${frame.size} bytes)", error)
+                AppLog.e("rpc: dropped a frame that is not JSON (${frame.size} bytes)", error)
                 return true
             }
             val method = message["method"]?.jsonPrimitive?.contentOrNull

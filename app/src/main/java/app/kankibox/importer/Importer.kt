@@ -4,6 +4,7 @@ import app.kankibox.core.CoreApi
 import app.kankibox.core.CoreCallException
 import app.kankibox.core.CoreUnavailableException
 import app.kankibox.model.text
+import app.kankibox.util.AppLog
 import kotlinx.serialization.json.JsonObject
 import java.io.File
 
@@ -28,12 +29,25 @@ class Importer(private val core: CoreApi, private val home: File) {
         if (raw.length > ShareText.MAX_BYTES) throw ImportException("The text is too large to import")
         val text = ShareText.clean(raw)
         if (text.isEmpty()) throw ImportException("There is nothing to import")
+        val kind: String
         val result = when {
-            WireGuardConf.isConf(text) -> ImportResult(listOf(Imported(WireGuardConf.parse(text, fallbackName))), emptyList())
-            XrayJson.isXray(text) -> XrayJson.parse(text).let { (proxies, skipped) -> ImportResult(proxies.map(::Imported), skipped) }
-            else -> fromLinksOrProfile(ShareText.decodeBase64Body(text) ?: text)
+            WireGuardConf.isConf(text) -> {
+                kind = "WireGuard config"
+                ImportResult(listOf(Imported(WireGuardConf.parse(text, fallbackName))), emptyList())
+            }
+            XrayJson.isXray(text) -> {
+                kind = "Xray JSON"
+                XrayJson.parse(text).let { (proxies, skipped) -> ImportResult(proxies.map(::Imported), skipped) }
+            }
+            else -> {
+                val decoded = ShareText.decodeBase64Body(text)
+                kind = if (decoded != null) "base64 list" else "links or profile"
+                fromLinksOrProfile(decoded ?: text)
+            }
         }
         val runnable = runnable(result.proxies.map { it.copy(proxy = Hardening.apply(it.proxy)) }, result.skipped)
+        AppLog.i("import: ${text.length} chars read as $kind: ${runnable.proxies.size} servers, ${runnable.skipped.size} left out")
+        runnable.skipped.forEach { AppLog.w("import: left out: $it") }
         if (runnable.proxies.isEmpty()) {
             val reason = runnable.skipped.firstOrNull() ?: "no server link, config file or subscription was found"
             throw ImportException("Nothing could be imported: $reason")
