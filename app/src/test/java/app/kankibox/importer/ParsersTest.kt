@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -85,9 +86,95 @@ class ParsersTest {
     }
 
     @Test
+    fun `xray json tcp with the HTTP header disguise keeps its request path and Host`() {
+        val config = """
+            {"outbounds": [{"protocol": "vmess", "tag": "HTTP header",
+              "settings": {"vnext": [{"address": "192.0.2.60", "port": 80, "users": [{"id": "${Samples.UUID}", "security": "auto"}]}]},
+              "streamSettings": {"network": "raw", "rawSettings": {"header": {"type": "http", "request": {"version": "1.1", "method": "GET",
+                "path": ["/h"], "headers": {"Host": ["www.example.com", "cdn.example.com"], "Connection": "keep-alive"}}}}}}]}
+        """.trimIndent()
+        val proxy = XrayJson.parse(config).first.single()
+        assertEquals("http", proxy.str("network"))
+        val opts = proxy["http-opts"]!!.jsonObject
+        assertEquals("GET", opts["method"]!!.jsonPrimitive.content)
+        assertEquals(listOf("/h"), opts["path"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("www.example.com", "cdn.example.com"), opts["headers"]!!.jsonObject["Host"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("keep-alive"), opts["headers"]!!.jsonObject["Connection"]!!.jsonArray.map { it.jsonPrimitive.content })
+        // Plain TCP stays plain.
+        assertNull(XrayJson.parse(config.replace("\"type\": \"http\"", "\"type\": \"none\"")).first.single()["network"])
+    }
+
+    @Test
     fun `malformed xray json is a readable error`() {
         val error = assertThrows(ImportException::class.java) { XrayJson.parse("{\"outbounds\": [") }
         assertTrue(error.message!!.startsWith("JSON is malformed"))
+    }
+
+    @Test
+    fun `xray json with wrongly typed flags imports instead of crashing`() {
+        // Hand-edited configs put objects or arrays where Xray takes a boolean; such a flag reads as unset.
+        val config = Samples.XRAY_REALITY_XHTTP.replace("\"security\": \"reality\"", "\"security\": \"tls\", \"tlsSettings\": {\"allowInsecure\": {}}")
+            .replace("\"xhttpSettings\": {", "\"xhttpSettings\": {\"extra\": {\"noGRPCHeader\": [true]}, ")
+        assertTrue(config.contains("\"noGRPCHeader\": [true]") && config.contains("\"allowInsecure\": {}"))
+        val proxy = XrayJson.parse(config).first.single()
+        assertNull(proxy["xhttp-opts"]!!.jsonObject["no-grpc-header"])
+        assertNull(proxy["skip-cert-verify"])
+    }
+
+    @Test
+    fun `node fields holding the wrong kind of value read as unset`() {
+        val node = Node("1", "n", buildJsonObject {
+            put("type", "vless"); putJsonObject("port") { put("x", 1) }; putJsonObject("tls") { }; put("udp", JsonArray(emptyList()))
+            putJsonObject("network") { }
+        })
+        assertEquals(0, node.port)
+        assertEquals("none", node.security)
+        assertFalse(node.supportsUdp)
+        assertEquals("tcp", node.transport)
+    }
+
+    @Test
+    fun `wireguard link in v2rayNG's format becomes the same proxy as a conf file`() {
+        val proxy = WireGuardLink.parse(Samples.WIREGUARD_LINK)
+        assertEquals("wireguard", proxy.str("type"))
+        assertEquals("\uD83C\uDDE9\uD83C\uDDEA Warp", proxy.str("name"))
+        assertEquals("192.0.2.30", proxy.str("server"))
+        assertEquals(2408L, proxy["port"]!!.jsonPrimitive.long)
+        assertEquals(Samples.PRIVATE_KEY, proxy.str("private-key"))
+        assertEquals(Samples.PUBLIC_KEY, proxy.str("public-key"))
+        assertEquals("172.16.0.2", proxy.str("ip"))
+        assertEquals("2606:4700:110::2", proxy.str("ipv6"))
+        assertEquals(listOf(12L, 34L, 56L), proxy["reserved"]!!.jsonArray.map { it.jsonPrimitive.long })
+        assertEquals(1280L, proxy["mtu"]!!.jsonPrimitive.long)
+        assertTrue(WireGuardLink.isLink("WG://x") && !WireGuardLink.isLink("vless://x"))
+    }
+
+    @Test
+    fun `wireguard link without a key, peer key or valid reserved is a readable error`() {
+        val noKey = assertThrows(ImportException::class.java) { WireGuardLink.parse("wireguard://192.0.2.30:2408?publickey=k") }
+        assertEquals("WireGuard link has no private key", noKey.message)
+        val noPeer = assertThrows(ImportException::class.java) { WireGuardLink.parse("wireguard://a@192.0.2.30:2408?address=10.0.0.2") }
+        assertEquals("WireGuard link has no server public key", noPeer.message)
+        assertThrows(ImportException::class.java) { WireGuardLink.parse("wireguard://a@192.0.2.30:2408?publickey=k&reserved=1,2") }
+        assertThrows(ImportException::class.java) { WireGuardLink.parse("wireguard://a@192.0.2.30?publickey=k") }
+    }
+
+    @Test
+    fun `a link escape that is not valid percent-encoding is a readable error`() {
+        val masque = assertThrows(ImportException::class.java) { MasqueLink.parse(Samples.MASQUE_H2.replace("publickey=", "publickey=%zz")) }
+        assertTrue(masque.message!!.startsWith("MASQUE link is malformed"))
+        val wireguard = assertThrows(ImportException::class.java) { WireGuardLink.parse(Samples.WIREGUARD_LINK.replace("publickey=", "publickey=%zz")) }
+        assertTrue(wireguard.message!!.startsWith("WireGuard link is malformed"))
+        // A raw '%' in a name is kept as written.
+        assertEquals("WireGuard 50% off", WireGuardLink.parse(Samples.WIREGUARD_LINK.substringBefore('#') + "#WireGuard 50% off")["name"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `hardening drops empty ALPN entries that VMess links carry`() {
+        val vmess = buildJsonObject { put("type", "vmess"); put("tls", true); put("alpn", JsonArray(listOf(JsonPrimitive("")))) }
+        assertNull(Hardening.apply(vmess)["alpn"])
+        val mixed = JsonObject(vmess + ("alpn" to JsonArray(listOf(JsonPrimitive("h2"), JsonPrimitive(" "), JsonPrimitive("http/1.1")))))
+        assertEquals(listOf("h2", "http/1.1"), Hardening.apply(mixed)["alpn"]!!.jsonArray.map { it.jsonPrimitive.content })
     }
 
     @Test
@@ -157,5 +244,10 @@ class ParsersTest {
         assertEquals("udp", wg.transport)
         assertTrue(wg.supportsUdp)
         assertEquals(JsonArray(listOf(JsonPrimitive("0.0.0.0/0"), JsonPrimitive("::/0"))), wg.proxy["allowed-ips"])
+        // The core reads an HTTPUpgrade link as ws with the upgrade flag, as Clash writes it.
+        val upgrade = Node("3", "u", buildJsonObject {
+            put("type", "vless"); put("network", "ws"); putJsonObject("ws-opts") { put("path", "/up"); put("v2ray-http-upgrade", true) }
+        })
+        assertEquals("httpupgrade", upgrade.transport)
     }
 }

@@ -2,30 +2,18 @@
 <resources>
     <string name="notification_channel">وضعیت VPN</string>
 
-    <string name="tab_home">خانه</string>
-    <string name="tab_servers">سرورها</string>
-    <string name="tab_settings">تنظیمات</string>
 
     <string name="state_idle">قطع</string>
     <string name="state_connecting">در حال اتصال…</string>
-    <string name="state_connected">وصل</string>
     <string name="state_connected_to">وصل · %1$s</string>
     <string name="state_disconnecting">در حال قطع…</string>
     <string name="state_failed">اتصال ناموفق بود</string>
-    <string name="logs">لاگ‌ها</string>
     <string name="action_connect">اتصال</string>
     <string name="action_disconnect">قطع اتصال</string>
 
-    <string name="home_no_server">برای شروع یک سرور اضافه کن</string>
     <string name="auto_select">خودکار (سریع‌ترین)</string>
-    <string name="auto_select_hint">انتخاب خودکار سریع‌ترین سرور</string>
-    <string name="check_tap">تست اتصال</string>
-    <string name="check_running">در حال تست…</string>
-    <string name="check_passed">اینترنت وصل است</string>
-    <string name="check_timeout">در زمان مقرر پاسخی نیامد</string>
-    <string name="check_failed">از این سرور اینترنت نمی‌رسد</string>
-    <string name="upload">آپلود</string>
-    <string name="download">دانلود</string>
+    <string name="exit_unknown">IP خروجی خوانده نشد</string>
+    <string name="exit_failed">بررسی IP خروجی ناموفق بود: %1$s</string>
 
     <string name="routing_mode">حالت مسیریابی</string>
     <string name="routing_rule">هوشمند</string>
@@ -43,29 +31,27 @@
     <string name="add">افزودن سرور</string>
     <string name="test_all">تست همه</string>
     <string name="test">تست پینگ</string>
-    <string name="delay_ms">%1$d ms</string>
-    <string name="delay_timeout">تایم‌اوت</string>
-    <string name="delay_failed">ناموفق</string>
     <string name="share_qr">نمایش کد QR</string>
     <string name="copy_link">کپی لینک</string>
-    <string name="copy_links">کپی لینک‌ها</string>
-    <string name="share">اشتراک‌گذاری…</string>
+    <string name="share">اشتراک‌گذاری</string>
     <string name="rename">تغییر نام</string>
     <string name="delete">حذف</string>
     <string name="delete_confirm">«%1$s» حذف شود؟</string>
     <string name="delete_dead">حذف سرورهای خراب</string>
     <string name="delete_duplicates">حذف تکراری‌ها</string>
-    <string name="delete_shown">حذف همه نمایش‌داده‌ها</string>
+    <string name="delete_shown">حذف سرورهای نمایش‌داده‌شده</string>
     <string name="empty_title">هنوز سروری نداری</string>
-    <string name="empty_body">با لینک، کد QR، فایل یا ساب یکی اضافه کن.</string>
+    <string name="empty_body">لینک بچسبان (vless، vmess، trojan، ss، hysteria2، tuic، wireguard، masque…)، کد QR اسکن کن، فایل ‎.conf‎ باز کن یا ساب اضافه کن.</string>
 
     <string name="import_clipboard">چسباندن از کلیپ‌بورد</string>
     <string name="import_qr">اسکن کد QR</string>
     <string name="import_file">باز کردن فایل</string>
     <string name="import_subscription">افزودن ساب</string>
-    <string name="import_text">وارد کردن دستی</string>
+    <string name="import_text">نوشتن یا چسباندن متن</string>
     <string name="import_text_label">لینک‌ها یا کانفیگ</string>
     <string name="import_action">وارد کردن</string>
+    <string name="import_confirm_title">این وارد شود؟</string>
+    <string name="import_confirm_body">یک برنامهٔ دیگر این را برای KankiBox فرستاده. فقط اگر به منبعش اعتماد دارید اضافه‌اش کنید.</string>
 
     <string name="subscriptions">ساب‌ها</string>
     <string name="no_subscriptions">هنوز سابی نداری</string>
@@ -80,7 +66,7 @@
     <string name="delete_subscription_body">سرورهایش هم حذف می‌شوند.</string>
 
     <string name="iran_direct">سایت‌های ایرانی مستقیم</string>
-    <string name="iran_direct_hint">سایت‌های ایرانی بدون VPN باز می‌شوند</string>
+    <string name="iran_direct_hint">دامنه‌های ‎.ir‎ و IPهای ایران بدون پروکسی</string>
     <string name="block_ads">مسدود کردن تبلیغات</string>
     <string name="custom_rules">قوانین دلخواه</string>
     <string name="custom_rules_help">هر خط یک قانون: TYPE,VALUE,TARGET. نوع‌ها: DOMAIN، DOMAIN-SUFFIX، DOMAIN-KEYWORD، DOMAIN-REGEX، GEOSITE، GEOIP، IP-CIDR، IP-CIDR6، IP-ASN، DST-PORT، PROCESS-NAME. مقصدها: PROXY، DIRECT، REJECT. خط‌هایی که با # شروع شوند نادیده گرفته می‌شوند.</string>
@@ -95,7 +81,6 @@
     <string name="invalid_dns">۱ تا ۸ سرور: IP یا آدرس‌های https://، tls://، quic://، udp://</string>
 
     <string name="section_connection">اتصال</string>
-    <string name="section_network">شبکه</string>
     <string name="ipv6">IPv6</string>
     <string name="sniffing">تشخیص دامنه (Sniffing)</string>
     <string name="mtu">MTU</string>
@@ -108,11 +93,11 @@
 
     <string name="section_proxy">پروکسی محلی</string>
     <string name="local_proxy">پروکسی HTTP/SOCKS</string>
-    <string name="local_proxy_hint">پورت %1$d، برای برنامه‌های دیگر</string>
+    <string name="local_proxy_hint">روی پورت %1$d هم برای برنامه‌های دیگر</string>
     <string name="local_proxy_port">پورت پروکسی</string>
     <string name="invalid_port">پورتی بین ۱۰۲۴ و ۶۵۵۳۵</string>
     <string name="allow_lan">اجازه به شبکه محلی</string>
-    <string name="allow_lan_hint">دستگاه‌های روی وای‌فای تو هم بتوانند استفاده کنند</string>
+    <string name="allow_lan_hint">دستگاه‌های دیگر روی وای‌فای تو هم از پروکسی استفاده کنند</string>
 
     <string name="section_testing">تست پینگ</string>
     <string name="test_url">آدرس تست</string>
@@ -129,21 +114,59 @@
     <string name="geo_updated">پایگاه به‌روز شد</string>
 
     <string name="section_app">برنامه</string>
-    <string name="advanced">پیشرفته</string>
-    <string name="section_logs">عیب‌یابی</string>
     <string name="auto_update_subscriptions">به‌روزرسانی خودکار ساب‌ها</string>
     <string name="language">زبان</string>
     <string name="language_system">پیش‌فرض سیستم</string>
     <string name="log_level">سطح لاگ</string>
 
-    <string name="section_about">درباره</string>
-    <string name="about_summary">کد منبع · GPL-3.0</string>
+    <string name="about_core">هسته Concord نسخه %1$s</string>
+    <string name="source_code">کد منبع</string>
+    <string name="license">مجوز</string>
+    <string name="license_body">GPL-3.0. ساخته‌شده بر پایه هسته Concord.</string>
 
-    <string name="logs_empty">هنوز لاگی نیست. برای دیدن لاگ هسته وصل شو.</string>
+    <string name="logs_empty">هنوز لاگی نیست.</string>
     <string name="pause">توقف</string>
     <string name="resume">ادامه</string>
     <string name="copy">کپی</string>
     <string name="clear">پاک کردن</string>
+
+    <string name="menu">منو</string>
+    <string name="settings">تنظیمات</string>
+    <string name="logs">لاگ‌ها</string>
+    <string name="about">درباره</string>
+    <string name="drawer_version">نسخه %1$s</string>
+    <string name="selected_server">انتخاب‌شده</string>
+    <string name="delay_testing">در حال تست…</string>
+    <string name="delay_timeout">پاسخ نداد</string>
+    <string name="delay_failed">ناموفق</string>
+    <string name="share_send">فرستادن به…</string>
+    <string name="qr_too_long">برای کد QR خیلی بلند است. لینک را کپی یا اشتراک‌گذاری کن.</string>
+    <string name="copied">کپی شد</string>
+    <string name="no_server_selected">سروری انتخاب نشده</string>
+    <string name="status_idle">وصل نیست</string>
+    <string name="status_connected">وصل · %1$s</string>
+    <string name="status_testing">در حال تست اتصال…</string>
+    <string name="status_exit">%1$d میلی‌ثانیه · خروجی %2$s %3$s</string>
+    <string name="status_tap_to_test">برای تست اتصال اینجا بزن</string>
+    <string name="status_testing_server">%1$s · در حال تست…</string>
+    <string name="auto_select_menu">انتخاب خودکار سریع‌ترین</string>
+    <string name="update_subscriptions">به‌روزرسانی ساب‌ها</string>
+    <string name="no_matches">سروری پیدا نشد</string>
+    <string name="group_empty">این گروه سروری ندارد</string>
+    <string name="theme">پوسته</string>
+    <string name="theme_system">پیش‌فرض سیستم</string>
+    <string name="theme_light">روشن</string>
+    <string name="theme_dark">تیره</string>
+    <string name="log_filter">فیلتر</string>
+    <string name="log_filter_all">همه</string>
+    <string name="log_filter_info">اطلاعات و بالاتر</string>
+    <string name="log_filter_warn">هشدارها و خطاها</string>
+    <string name="log_filter_error">فقط خطاها</string>
+    <string name="share_log">اشتراک‌گذاری فایل لاگ</string>
+    <string name="about_version">نسخه %1$s (%2$d)</string>
+    <string name="about_core_title">هسته</string>
+    <string name="about_device">دستگاه</string>
+    <string name="camera_failed">دوربین باز نشد.</string>
 
     <string name="camera_needed">برای اسکن کد QR دوربین لازم است.</string>
     <string name="allow">اجازه</string>
@@ -185,8 +208,12 @@
         <item quantity="other">%1$d قانون</item>
     </plurals>
     <plurals name="imported_servers_skipped">
-        <item quantity="one">%1$d سرور اضافه شد؛ %2$d خط خوانده نشد</item>
-        <item quantity="other">%1$d سرور اضافه شد؛ %2$d خط خوانده نشد</item>
+        <item quantity="one">%1$d سرور اضافه شد؛ %2$d مورد کنار گذاشته شد (%3$s)</item>
+        <item quantity="other">%1$d سرور اضافه شد؛ %2$d مورد کنار گذاشته شد (%3$s)</item>
+    </plurals>
+    <plurals name="delete_shown_confirm">
+        <item quantity="one">%1$d سرور نمایش‌داده‌شده حذف شود؟</item>
+        <item quantity="other">%1$d سرور نمایش‌داده‌شده حذف شوند؟</item>
     </plurals>
     <plurals name="deleted_duplicates">
         <item quantity="one">%1$d سرور تکراری حذف شد</item>
@@ -195,18 +222,6 @@
     <plurals name="copied_links">
         <item quantity="one">%1$d لینک کپی شد</item>
         <item quantity="other">%1$d لینک کپی شد</item>
-    </plurals>
-    <plurals name="confirm_delete_dead">
-        <item quantity="one">%1$d سرور خراب حذف شود؟</item>
-        <item quantity="other">%1$d سرور خراب حذف شود؟</item>
-    </plurals>
-    <plurals name="confirm_delete_shown">
-        <item quantity="one">%1$d سرور حذف شود؟</item>
-        <item quantity="other">%1$d سرور حذف شود؟</item>
-    </plurals>
-    <plurals name="subscriptions_count">
-        <item quantity="one">%1$d ساب</item>
-        <item quantity="other">%1$d ساب</item>
     </plurals>
     <string name="profile_default_name">پروفایل Clash</string>
     <string name="profile_local">از فایل</string>
@@ -219,9 +234,7 @@
     <string name="group_fallback">پشتیبان</string>
     <string name="group_load_balance">تقسیم بار</string>
     <string name="services">سرویس‌ها</string>
-    <string name="services_hint">چه چیزهایی با این اتصال کار می‌کند</string>
     <string name="services_connect">برای بررسی سرویس‌ها وصل شوید.</string>
-    <string name="services_summary">%1$d از %2$d کار می‌کند</string>
     <string name="service_ok">کار می‌کند</string>
     <string name="service_partial">محدود</string>
     <string name="service_blocked">مسدود</string>
@@ -230,4 +243,13 @@
         <item quantity="one">%1$d گروه</item>
         <item quantity="other">%1$d گروه</item>
     </plurals>
+    <string name="block_ads_hint">دامنه‌های تبلیغاتی و ردیاب مسدود می‌شوند</string>
+    <string name="ipv6_hint">خاموش: IPv6 همچنان گرفته می‌شود تا نشت نکند</string>
+    <string name="needs_geosite">اول GeoSite را از پایین دانلود کن</string>
+    <string name="section_routing">مسیریابی</string>
+    <string name="sniffing_hint">نام سایت را از ترافیک می‌خواند تا مسیریابی دقیق باشد</string>
+    <string name="connection_failed">تست اتصال ناموفق بود: %1$s</string>
+    <string name="export_links">کپی لینک این سرورها</string>
+    <string name="groups_off">خاموش: سرورهایش به تنهایی کار می‌کنند</string>
+    <string name="services_check">بررسی دوباره</string>
 </resources>

@@ -21,8 +21,8 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
         val time = now()
         val added = imported.map { Node(newId(), it.proxy.text("name").orEmpty(), it.proxy, group, time, it.link) }
         store.update { state ->
-            val keep = if (state.settings.selectedNodeId == null && added.isNotEmpty()) state.settings.copy(selectedNodeId = added.first().id) else state.settings
-            state.copy(nodes = state.nodes + added, settings = keep)
+            val nodes = state.nodes + added
+            state.copy(nodes = nodes, settings = state.settings.withValidSelection(nodes))
         }
         return added
     }
@@ -107,8 +107,8 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
         val subscription = Subscription(newId(), name.trim().ifEmpty { "Profile" }, url = "", autoUpdateHours = 0, updatedAt = time, profile = profile)
         val added = imported.map { Node(newId(), it.proxy.text("name").orEmpty(), it.proxy, subscription.id, time, it.link) }
         store.update { state ->
-            val keep = if (state.settings.selectedNodeId == null && added.isNotEmpty()) state.settings.copy(selectedNodeId = added.first().id) else state.settings
-            state.copy(nodes = state.nodes + added, subscriptions = state.subscriptions + subscription, settings = keep)
+            val nodes = state.nodes + added
+            state.copy(nodes = nodes, subscriptions = state.subscriptions + subscription, settings = state.settings.withValidSelection(nodes))
         }
         return subscription
     }
@@ -140,15 +140,17 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
 
     /**
      * Replaces a subscription's servers with a fresh download. A server that is still there keeps
-     * its id, so the selected server stays selected across updates.
+     * its id, so the selected server stays selected across updates. Each old server is matched at
+     * most once: panels often list several servers with the same name, host and port, and every
+     * one of them must keep an id of its own.
      */
     suspend fun refreshed(id: String, fetched: FetchedSubscription, imported: List<Imported>, profile: ClashProfile?) {
         val time = now()
         store.update { state ->
-            val old = state.nodes.filter { it.group == id }.associateBy(::identity)
+            val old = state.nodes.filter { it.group == id }.groupBy(::identity).mapValues { (_, nodes) -> ArrayDeque(nodes) }
             val fresh = imported.map { (proxy, link) ->
                 val name = proxy.text("name").orEmpty()
-                val match = old[identity(proxy, name)]
+                val match = old[identity(proxy, name)]?.removeFirstOrNull()
                 Node(match?.id ?: newId(), name, proxy, id, match?.addedAt ?: time, link)
             }
             val nodes = state.nodes.filterNot { it.group == id } + fresh
@@ -176,9 +178,6 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
     suspend fun refreshFailed(id: String, message: String) {
         store.update { state -> state.copy(subscriptions = state.subscriptions.map { if (it.id == id) it.copy(lastError = message) else it }) }
     }
-
-    private fun Settings.withValidSelection(nodes: List<Node>): Settings =
-        if (selectedNodeId == null || nodes.any { it.id == selectedNodeId }) this else copy(selectedNodeId = nodes.firstOrNull()?.id)
 
     private fun identity(node: Node) = identity(node.proxy, node.name)
 

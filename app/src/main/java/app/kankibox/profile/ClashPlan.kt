@@ -36,14 +36,11 @@ class ClashPlan private constructor(
     }
 
     companion object {
-        /** Targets every profile has without naming them. */
-        val BUILTINS = setOf("DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "GLOBAL")
-
         /** [proxies] are the servers' names as the runtime profile has them. */
         fun of(profile: ClashProfile, proxies: Set<String>): ClashPlan {
             val dropped = mutableListOf<String>()
             val groupNames = profile.groupNames.toSet()
-            val outbounds = proxies + groupNames + BUILTINS
+            val outbounds = proxies + groupNames + ClashProfile.BUILTINS
             val proxyProviders = profile.proxyProviders.mapValues { (name, provider) -> withKnownProxy(provider, outbounds, "provider $name", dropped) }
             val ruleProviders = profile.ruleProviders.mapValues { (name, provider) -> withKnownProxy(provider, outbounds, "rule set $name", dropped) }
             val groups = profile.groups.map { group -> fitGroup(group, outbounds, proxyProviders.keys, dropped) }

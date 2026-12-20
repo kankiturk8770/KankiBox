@@ -41,9 +41,13 @@ clang_of() {
 
 fetch_concord() {
   local src="$work/concord"
+  # Fetched into place rather than cloned: a restored build cache leaves target/ here without the
+  # checkout, and git clone refuses a directory that is not empty.
   if [[ ! -d "$src/.git" ]]; then
-    mkdir -p "$work"
-    git clone --depth 1 --branch "$CONCORD_TAG" "$CONCORD_REPO" "$src"
+    mkdir -p "$src"
+    git -C "$src" init --quiet
+    git -C "$src" fetch --quiet --depth 1 "$CONCORD_REPO" "refs/tags/$CONCORD_TAG"
+    git -C "$src" checkout --quiet --detach FETCH_HEAD
   fi
   local head
   head="$(git -C "$src" rev-parse HEAD)"

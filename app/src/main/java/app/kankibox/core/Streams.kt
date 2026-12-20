@@ -1,6 +1,6 @@
 package app.kankibox.core
 
-import android.util.Log
+import app.kankibox.util.AppLog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.retryWhen
@@ -13,7 +13,7 @@ fun <T> Flow<T>.resubscribing(name: String): Flow<T> =
     retryWhen { cause, attempt -> cause is StreamResyncException && attempt < MAX_RESUBSCRIBE }
         .catch { error ->
             if (error !is CoreCallException && error !is CoreUnavailableException && error !is StreamResyncException) throw error
-            Log.w("KankiBox", "core: $name watch ended: ${error.message}")
+            AppLog.w("core: $name watch ended", error)
         }
 
 private const val MAX_RESUBSCRIBE = 5L

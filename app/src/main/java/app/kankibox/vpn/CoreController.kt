@@ -1,6 +1,5 @@
 package app.kankibox.vpn
 
-import android.util.Log
 import app.kankibox.core.CoreApi
 import app.kankibox.model.Subscription
 import app.kankibox.profile.GeoFiles
@@ -8,6 +7,7 @@ import app.kankibox.profile.RuntimeProfile
 import app.kankibox.store.AppState
 import app.kankibox.store.activeProfile
 import app.kankibox.store.writeAtomically
+import app.kankibox.util.AppLog
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -47,13 +47,24 @@ class CoreController(private val core: CoreApi, private val home: File) {
     }
 
     private suspend fun install(state: AppState, active: Subscription?): RuntimeProfile {
-        val profile = RuntimeProfile.build(state.settings, state.nodes, geoFiles(), active)
-        if (profile.dropped.isNotEmpty()) {
-            Log.i(TAG, "profile: ${profile.dropped.size} parts left out, e.g. ${profile.dropped.take(LOGGED_DROPS).joinToString("; ")}")
-        }
-        File(home, PROFILE).writeAtomically(profile.json.toString().toByteArray())
+        val geo = geoFiles()
+        val profile = RuntimeProfile.build(state.settings, state.nodes, geo, active)
+        val file = File(home, PROFILE)
+        file.writeAtomically(profile.json.toString().toByteArray())
         val settings = state.settings
-        core.applyConfig(PROFILE, profile.selection(state), settings.testUrl, settings.delayTimeoutMs.toLong())
+        val selection = profile.selection(state)
+        // The core opens the path as given, from the app process's working directory (`/`): absolute only.
+        val warnings = core.applyConfig(file.absolutePath, selection, settings.testUrl, settings.delayTimeoutMs.toLong())
+        val shape = if (active != null) "clash profile '${active.name}'" else "${state.nodes.size} servers"
+        AppLog.i(
+            "core: profile applied: $shape, mode ${settings.routing}, selected ${selection[profile.main] ?: "none"}, " +
+                "geoip ${geo.geoip}, geosite ${geo.geosite}, ${warnings.size} warnings",
+        )
+        if (profile.dropped.isNotEmpty()) {
+            AppLog.i("core: ${profile.dropped.size} profile parts left out, e.g. ${profile.dropped.take(LOGGED_DROPS).joinToString("; ")}")
+        }
+        // A quarantined server is one the core refused to run: the user must see why.
+        warnings.forEach { AppLog.w("core: profile ${it.level} ${it.code.orEmpty()} ${it.path}: ${it.message}") }
         current = profile
         return profile
     }
@@ -65,7 +76,6 @@ class CoreController(private val core: CoreApi, private val home: File) {
 
     companion object {
         const val PROFILE = "config.yaml"
-        private const val TAG = "KankiBox"
         private const val LOGGED_DROPS = 5
 
         /** The names the core looks for, as `crates/rules/src/geo/mod.rs` lists them. */

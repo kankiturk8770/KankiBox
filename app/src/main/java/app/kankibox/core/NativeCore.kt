@@ -2,12 +2,20 @@ package app.kankibox.core
 
 /**
  * The natives of `libkankibox.so` (core/src/glue.rs) over Concord's `libconcord.so`. Loading the
- * class loads both libraries; the core starts once per process in `JNI_OnLoad`.
+ * class loads both libraries; the core starts once per process in `JNI_OnLoad`. Call nothing here
+ * while [loadError] is set: the natives are then missing.
  */
 object NativeCore {
-    init {
+    /**
+     * Why the libraries did not load (an APK built for another ABI, a damaged install), or null.
+     * Kept instead of thrown so the app reports it and stays open, rather than crashing on start.
+     */
+    val loadError: UnsatisfiedLinkError? = try {
         System.loadLibrary("concord")
         System.loadLibrary("kankibox")
+        null
+    } catch (error: UnsatisfiedLinkError) {
+        error
     }
 
     /** Opens a JSON-RPC session whose frames reach [receiver]; throws when the core did not start. */

@@ -1,6 +1,7 @@
 package app.kankibox.core
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
@@ -17,6 +18,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -54,40 +56,52 @@ data class ServiceCheck(val name: String, val status: String, val region: String
 data class TunSpec(val handle: Long, val mtu: Int, val address: List<String>, val dns: List<String>)
 
 /**
- * The typed methods of Concord's control API that the app uses. [ensureReady] runs `core.hello`
- * and `core.init` once per session before anything else.
+ * The typed methods of Concord's control API that the app uses. Every request first makes sure
+ * its session has had `core.hello` and `core.init` ([ensureReady]): the core asks for both on
+ * each session, and a session it closed is replaced by a new one that has had neither.
  */
 class CoreApi(private val rpc: RpcClient, private val home: String, private val sdkInt: Int) {
     private val ready = Mutex()
 
-    @Volatile private var initialized = false
+    /** The session the handshake was done on; none yet. */
+    @Volatile private var readySession = NO_SESSION
 
     suspend fun ensureReady() {
-        if (initialized) return
-        ready.withLock {
-            if (initialized) return
-            rpc.call(
-                "core.hello",
-                buildJsonObject {
-                    putJsonObject("protocol") { put("min", PROTOCOL); put("max", PROTOCOL) }
-                    putJsonObject("client") { put("name", "KankiBox"); put("version", CLIENT_VERSION) }
-                },
-            )
-            rpc.call("core.init", buildJsonObject { put("home", home); put("sdkInt", sdkInt) })
-            initialized = true
+        readySession()
+    }
+
+    /** The number of a session that has had the handshake, doing it first when needed. */
+    private suspend fun readySession(): Long {
+        val open = rpc.sessionNumber()
+        if (open == readySession) return open
+        return ready.withLock {
+            val now = rpc.sessionNumber()
+            if (now != readySession) {
+                rpc.call(
+                    "core.hello",
+                    buildJsonObject {
+                        putJsonObject("protocol") { put("min", PROTOCOL); put("max", PROTOCOL) }
+                        putJsonObject("client") { put("name", "KankiBox"); put("version", CLIENT_VERSION) }
+                    },
+                    session = now,
+                )
+                rpc.call("core.init", buildJsonObject { put("home", home); put("sdkInt", sdkInt) }, session = now)
+                readySession = now
+            }
+            now
         }
     }
 
-    /** Forgets the handshake, for a session the core closed. */
-    fun reset() {
-        initialized = false
-        rpc.close()
+    private suspend fun call(method: String, params: JsonObject? = null, timeoutMs: Long = RpcClient.DEFAULT_TIMEOUT_MS): JsonElement =
+        rpc.call(method, params, timeoutMs, session = readySession())
+
+    private fun stream(method: String, params: JsonObject? = null): Flow<JsonElement> = flow {
+        emitAll(rpc.stream(method, params, session = readySession()))
     }
 
-    /** Applies the profile at [path] (inside the home directory), selecting [selection]. */
+    /** Applies the profile at the absolute [path] (a file in the home directory), selecting [selection]. */
     suspend fun applyConfig(path: String, selection: Map<String, String>, testUrl: String, delayTimeoutMs: Long): List<ConfigWarning> {
-        ensureReady()
-        val result = rpc.call(
+        val result = call(
             "config.apply",
             buildJsonObject {
                 putJsonObject("profile") { put("path", path) }
@@ -103,16 +117,15 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
     }
 
     suspend fun startEngine() {
-        ensureReady()
-        rpc.call("engine.start")
+        call("engine.start")
     }
 
     suspend fun stopEngine() {
-        rpc.call("engine.stop")
+        call("engine.stop")
     }
 
     suspend fun startTun(spec: TunSpec) {
-        rpc.call(
+        call(
             "tun.start",
             buildJsonObject {
                 putJsonObject("source") { put("kind", "inherited"); put("handle", spec.handle) }
@@ -124,17 +137,16 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
     }
 
     suspend fun stopTun() {
-        rpc.call("tun.stop")
+        call("tun.stop")
     }
 
     suspend fun select(group: String, proxy: String) {
-        rpc.call("proxy.select", buildJsonObject { put("group", group); put("proxy", proxy) })
+        call("proxy.select", buildJsonObject { put("group", group); put("proxy", proxy) })
     }
 
     /** Decodes share links, one result per line: a proxy map, or null where the line is no link. */
     suspend fun decodeLinks(lines: List<String>): List<JsonObject?> {
-        ensureReady()
-        val result = rpc.call("convert.decodeLinks", buildJsonObject {
+        val result = call("convert.decodeLinks", buildJsonObject {
             put("lines", JsonArray(lines.map(::JsonPrimitive)))
         })
         return result.jsonObject["results"]?.jsonArray.orEmpty().map { entry ->
@@ -147,21 +159,30 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
      * `rules`, `sub-rules` and the providers, with anchors and merge keys resolved.
      */
     suspend fun readConfig(path: String): JsonObject {
-        ensureReady()
-        val result = rpc.call("config.read", buildJsonObject { putJsonObject("profile") { put("path", path) } })
+        val result = call("config.read", buildJsonObject { putJsonObject("profile") { put("path", path) } })
         return result.jsonObject["config"] as? JsonObject ?: throw CoreCallException("config.read", 0, "data", "no config in the answer")
     }
 
     /** Share links of [proxies], one per proxy in order; empty where the core has no link form for it. */
     suspend fun encodeLinks(proxies: List<JsonObject>): List<String> {
-        ensureReady()
-        val result = rpc.call("convert.encodeLinks", buildJsonObject { put("proxies", JsonArray(proxies)) })
+        val result = call("convert.encodeLinks", buildJsonObject { put("proxies", JsonArray(proxies)) })
         return result.jsonObject["links"]?.jsonArray.orEmpty().map { it.jsonPrimitive.contentOrNull.orEmpty() }
     }
 
+    /** Checks [proxies] as the engine will parse them; returns why it cannot run each one it cannot, by index. */
+    suspend fun validateProxies(proxies: List<JsonObject>): Map<Int, String> {
+        if (proxies.isEmpty()) return emptyMap()
+        val result = call("validate.proxies", buildJsonObject { put("proxies", JsonArray(proxies)) })
+        return result.jsonObject["issues"]?.jsonArray.orEmpty().mapNotNull { issue ->
+            val entry = issue as? JsonObject ?: return@mapNotNull null
+            val index = entry["index"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+            val message = entry["message"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            index to message
+        }.toMap()
+    }
+
     suspend fun validate(path: String): List<String> {
-        ensureReady()
-        val result = rpc.call("config.validate", buildJsonObject { putJsonObject("profile") { put("path", path) } })
+        val result = call("config.validate", buildJsonObject { putJsonObject("profile") { put("path", path) } })
         return result.jsonObject["issues"]?.jsonArray.orEmpty().mapNotNull {
             it.jsonObject["message"]?.jsonPrimitive?.contentOrNull
         }
@@ -169,7 +190,7 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
 
     /** Tests every proxy in [proxies] at once (bounded by [concurrency]); emits each result. */
     fun delayRun(proxies: List<String>, url: String, timeoutMs: Long, concurrency: Int): Flow<DelayResult> =
-        rpc.stream(
+        stream(
             "delay.run",
             buildJsonObject {
                 put("proxies", buildJsonArray { proxies.forEach { add(JsonPrimitive(it)) } })
@@ -194,8 +215,7 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
 
     /** One delay test of [proxy]: a server, or a group as traffic reaches it (its current pick). */
     suspend fun delayTest(proxy: String, url: String, timeoutMs: Long): DelayResult {
-        ensureReady()
-        val result = rpc.call(
+        val result = call(
             "delay.test",
             buildJsonObject {
                 put("proxy", proxy)
@@ -208,19 +228,19 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
     }
 
     fun watchTraffic(): Flow<Traffic> =
-        rpc.stream("traffic.watch", buildJsonObject { put("intervalMs", 1000) })
+        stream("traffic.watch", buildJsonObject { put("intervalMs", 1000) })
             .map { CoreJson.decodeFromJsonElement<Traffic>(it) }
 
     fun watchLogs(level: String): Flow<LogEntry> =
-        rpc.stream("log.watch", buildJsonObject { put("level", level); put("ignoreLogLevel", true) })
+        stream("log.watch", buildJsonObject { put("level", level); put("ignoreLogLevel", true) })
             .mapNotNull { it as? JsonObject }
             .map { CoreJson.decodeFromJsonElement<LogEntry>(it) }
 
     fun watchEngine(): Flow<EngineStatus> =
-        rpc.stream("engine.state").map { CoreJson.decodeFromJsonElement<EngineStatus>(it) }
+        stream("engine.state").map { CoreJson.decodeFromJsonElement<EngineStatus>(it) }
 
     suspend fun networkChanged(dnsServers: List<String>?, interfaceChanged: Boolean) {
-        rpc.call(
+        call(
             "network.update",
             buildJsonObject {
                 if (dnsServers != null) putJsonArray("dnsServers") { dnsServers.forEach { add(JsonPrimitive(it)) } }
@@ -231,14 +251,12 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
 
     /** Downloads one geo database: `MMDB`, `ASN` or `GEOSITE`. */
     suspend fun updateGeo(type: String) {
-        ensureReady()
-        rpc.call("geo.update", buildJsonObject { put("type", type) }, timeoutMs = GEO_TIMEOUT_MS)
+        call("geo.update", buildJsonObject { put("type", type) }, timeoutMs = GEO_TIMEOUT_MS)
     }
 
     /** Fetches [urls] through [proxy] and returns the first body, or why none answered. */
     suspend fun probeOutboundIp(proxy: String, urls: List<String>, timeoutMs: Long): Result<String> {
-        ensureReady()
-        val result = rpc.call(
+        val result = call(
             "probe.outboundIp",
             buildJsonObject {
                 put("proxy", proxy)
@@ -257,7 +275,7 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
      */
     fun watchGroups(): Flow<Map<String, GroupInfo>> = flow {
         val groups = mutableMapOf<String, GroupInfo>()
-        rpc.stream("proxy.watch").collect { event ->
+        stream("proxy.watch").collect { event ->
             val body = event as? JsonObject ?: return@collect
             body["removed"]?.jsonArray.orEmpty().forEach { name -> name.jsonPrimitive.contentOrNull?.let(groups::remove) }
             body["groups"]?.jsonArray.orEmpty().mapNotNull(::groupInfo).forEach { groups[it.name] = it }
@@ -280,8 +298,7 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
 
     /** Checks which of [names] (`chatgpt`, `youtube`, …) answer through [proxy], at once. */
     suspend fun probeServices(proxy: String, names: List<String>, timeoutMs: Long): List<ServiceCheck> {
-        ensureReady()
-        val result = rpc.call(
+        val result = call(
             "probe.services",
             buildJsonObject {
                 put("proxy", proxy)
@@ -298,18 +315,21 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
     }
 
     suspend fun releaseMemory() {
-        rpc.call("core.releaseMemory")
+        call("core.releaseMemory")
     }
 
     companion object {
         const val PROTOCOL = 1
         const val CLIENT_VERSION = "0.1.0"
+        /** The Concord release `scripts/build-core.sh` pins. */
+        const val CORE_VERSION = "v0.1.0+3"
         private const val APPLY_TIMEOUT_MS = 60_000L
         private const val GEO_TIMEOUT_MS = 180_000L
         private const val RPC_SLACK_MS = 5_000L
         /** The core gives a service sweep six timeouts in all (`SWEEP_BUDGET_FACTOR`). */
         private const val SERVICE_BUDGET = 6
         const val GLOBAL = "GLOBAL"
+        private const val NO_SESSION = 0L
     }
 }
 

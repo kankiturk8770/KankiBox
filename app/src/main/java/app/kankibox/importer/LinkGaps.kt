@@ -1,0 +1,151 @@
+package app.kankibox.importer
+
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import java.util.Base64
+
+/**
+ * What the core's share-link readers leave out of links that v2rayNG reads, so a server from a
+ * panel's subscription works here as it does there. The core still reads every link: [prepare]
+ * only respells what it does not know before it reads a line, and [complete] adds back the options
+ * its reader dropped.
+ */
+object LinkGaps {
+    /** Xray's later names for transports the core reads by their first name. */
+    private val RENAMED_NETWORKS = mapOf("splithttp" to "xhttp", "raw" to "tcp")
+    private val QUERY_SCHEMES = setOf("vless", "vmess", "trojan")
+    private val INSECURE_KEYS = listOf("allowinsecure", "insecure")
+    private val INSECURE_JSON_KEYS = listOf("allowInsecure", "insecure")
+    private val TRUE = setOf("1", "true")
+    private val XHTTP_MODES = setOf("auto", "packet-up", "stream-up", "stream-one")
+
+    /**
+     * [line] as the core can read it:
+     * - `type=splithttp` and `type=raw` (VLESS, VMess and Trojan links) become `xhttp` and `tcp`,
+     *   so the core reads their XHTTP options and the HTTP header of `raw` with `headerType=http`;
+     * - a VMess JSON link with no `ps` gets an empty one (the core drops it otherwise; the server
+     *   is then named after its address) and its `net` is respelled the same way.
+     */
+    fun prepare(line: String): String {
+        val scheme = schemeOf(line)
+        if (scheme == "vmess") vmessJson(line)?.let { return prepareVmessJson(line, it) }
+        return if (scheme in QUERY_SCHEMES) respellType(line) else line
+    }
+
+    /** [proxy], read by the core from [line] (as [prepare] returned it), with what its reader dropped. */
+    fun complete(line: String, proxy: JsonObject): JsonObject {
+        val scheme = schemeOf(line)
+        if (scheme == "vmess") vmessJson(line)?.let { return completeVmessJson(it, proxy) }
+        if (scheme !in QUERY_SCHEMES) return proxy
+        val query = LinkQuery.parseLenient(LinkQuery.rawOf(line))
+        val out = proxy.toMutableMap()
+        val trojan = out.text("type")?.lowercase() == "trojan"
+        // v2rayNG skips certificate checks on `allowInsecure=1`; the core reads only Trojan's `allowInsecure`.
+        if ((trojan || out.bool("tls") == true) && out.bool("skip-cert-verify") != true &&
+            INSECURE_KEYS.any { query[it]?.lowercase() in TRUE }
+        ) {
+            out["skip-cert-verify"] = JsonPrimitive(true)
+        }
+        if (trojan) completeTrojan(query, out)
+        return JsonObject(out)
+    }
+
+    /** The core reads REALITY keys and the Host header for VLESS and VMess, not for Trojan. */
+    private fun completeTrojan(query: Map<String, String>, out: MutableMap<String, JsonElement>) {
+        val publicKey = query["pbk"].orEmpty()
+        if (query["security"]?.lowercase() == "reality" && publicKey.isNotEmpty() && out["reality-opts"] == null) {
+            out["reality-opts"] = buildJsonObject {
+                put("public-key", publicKey)
+                put("short-id", query["sid"].orEmpty())
+            }
+        }
+        val host = query["host"].orEmpty()
+        when (out.text("network")?.lowercase()) {
+            // `httpupgrade` is read as `ws` with `v2ray-http-upgrade`.
+            "ws" -> if (host.isNotEmpty()) {
+                val ws = out["ws-opts"] as? JsonObject ?: JsonObject(emptyMap())
+                val headers = ws["headers"] as? JsonObject ?: JsonObject(emptyMap())
+                if (headers["Host"] == null) {
+                    out["ws-opts"] = JsonObject(ws + ("headers" to JsonObject(headers + ("Host" to JsonPrimitive(host)))))
+                }
+            }
+            "xhttp" -> if (out["xhttp-opts"] == null) {
+                xhttpOpts(query["path"], host, query["mode"])?.let { out["xhttp-opts"] = it }
+            }
+        }
+    }
+
+    /** The core's VMess JSON reader drops `fp`, `allowInsecure` and every XHTTP option. */
+    private fun completeVmessJson(json: JsonObject, proxy: JsonObject): JsonObject {
+        val out = proxy.toMutableMap()
+        if (out.bool("tls") == true) {
+            json.text("fp")?.takeIf { it.isNotBlank() && out.text("client-fingerprint").isNullOrEmpty() }?.let {
+                out["client-fingerprint"] = JsonPrimitive(it)
+            }
+            if (out.bool("skip-cert-verify") != true && INSECURE_JSON_KEYS.any { json.text(it)?.lowercase() in TRUE }) {
+                out["skip-cert-verify"] = JsonPrimitive(true)
+            }
+        }
+        if (out.text("network") == "xhttp" && out["xhttp-opts"] == null) {
+            // v2rayN writes the XHTTP mode where other transports keep their header type.
+            val mode = json.text("mode") ?: json.text("type")?.takeIf { it in XHTTP_MODES }
+            xhttpOpts(json.text("path"), json.text("host"), mode)?.let { out["xhttp-opts"] = it }
+        }
+        return JsonObject(out)
+    }
+
+    private fun xhttpOpts(path: String?, host: String?, mode: String?): JsonObject? {
+        val opts = buildMap<String, JsonElement> {
+            path?.takeIf { it.isNotEmpty() }?.let { put("path", JsonPrimitive(it)) }
+            host?.takeIf { it.isNotEmpty() }?.let { put("host", JsonPrimitive(it)) }
+            mode?.takeIf { it.isNotEmpty() }?.let { put("mode", JsonPrimitive(it)) }
+        }
+        return opts.takeIf { it.isNotEmpty() }?.let(::JsonObject)
+    }
+
+    private fun prepareVmessJson(line: String, json: JsonObject): String {
+        val out = json.toMutableMap()
+        val name = json["ps"] as? JsonPrimitive
+        if (name == null || !name.isString) out["ps"] = JsonPrimitive(json.text("ps").orEmpty())
+        json.text("net")?.lowercase()?.let(RENAMED_NETWORKS::get)?.let { out["net"] = JsonPrimitive(it) }
+        if (out == json) return line
+        return "vmess://" + Base64.getEncoder().encodeToString(JsonObject(out).toString().encodeToByteArray())
+    }
+
+    private fun respellType(line: String): String {
+        val end = line.indexOf('#').let { if (it < 0) line.length else it }
+        val start = line.indexOf('?').takeIf { it in 0 until end } ?: return line
+        val query = line.substring(start + 1, end)
+        val respelled = query.split('&').joinToString("&") { pair ->
+            val network = RENAMED_NETWORKS[pair.substringAfter('=', "").lowercase()]
+            if (pair.substringBefore('=') == "type" && network != null) "type=$network" else pair
+        }
+        return if (respelled == query) line else line.substring(0, start + 1) + respelled + line.substring(end)
+    }
+
+    /** The JSON of a `vmess://` link in the v2rayN format, or null for the URL format. */
+    private fun vmessJson(line: String): JsonObject? {
+        val bytes = ShareText.decodeBase64(line.substringAfter("://")) ?: return null
+        return try {
+            Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject
+        } catch (notJson: SerializationException) {
+            // Base64 that is not JSON is no VMess JSON link; the core decides what else it is.
+            null
+        }
+    }
+
+    private fun schemeOf(line: String): String = line.substringBefore("://", "").lowercase()
+
+    private fun Map<String, JsonElement>.text(key: String): String? =
+        (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+
+    private fun Map<String, JsonElement>.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
+}

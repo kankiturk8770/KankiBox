@@ -88,6 +88,9 @@ data class ClashProfile(
 
     companion object {
         const val SELECT = "select"
+
+        /** Targets every profile has without naming them; no group of a profile may take these names. */
+        val BUILTINS = setOf("DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "GLOBAL")
         private val INCLUDE_ALL = listOf("include-all", "include-all-proxies", "include-all-providers")
 
         /** Whether [group] also takes servers from providers (`use`, `include-all…`), known only once running. */

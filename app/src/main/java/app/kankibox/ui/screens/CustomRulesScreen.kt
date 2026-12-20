@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -17,14 +19,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.kankibox.R
 import app.kankibox.profile.CustomRule
 import app.kankibox.ui.MainViewModel
-import app.kankibox.ui.components.PageBar
-import app.kankibox.ui.theme.Kanki
+import app.kankibox.ui.components.PageScaffold
 
 /** One rule per line, `TYPE,VALUE,TARGET`; they run before the built-in rules. */
 @Composable
@@ -32,15 +33,18 @@ fun CustomRulesScreen(model: MainViewModel, onBack: () -> Unit) {
     var text by rememberSaveable { mutableStateOf(model.state.value.settings.customRules.joinToString("\n")) }
     val lines = text.lines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }
     val bad = lines.filter { CustomRule.normalize(it) == null }
-    Column(Modifier.fillMaxSize().imePadding()) {
-        PageBar(stringResource(R.string.custom_rules), onBack) {
+    PageScaffold(
+        stringResource(R.string.custom_rules),
+        onBack,
+        actions = {
             TextButton({
                 model.updateSettings { it.copy(customRules = lines.mapNotNull(CustomRule::normalize).take(MAX_RULES)) }
                 onBack()
             }, enabled = bad.isEmpty() && lines.size <= MAX_RULES) { Text(stringResource(R.string.save)) }
-        }
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Text(stringResource(R.string.custom_rules_help), style = MaterialTheme.typography.bodySmall, color = Kanki.TextDim)
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Text(stringResource(R.string.custom_rules_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(
                 text, { text = it },
                 Modifier.fillMaxWidth().heightIn(min = 280.dp).padding(top = 12.dp),

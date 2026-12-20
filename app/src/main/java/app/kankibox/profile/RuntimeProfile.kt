@@ -1,5 +1,7 @@
 package app.kankibox.profile
 
+import app.kankibox.core.CoreApi
+import app.kankibox.importer.Hardening
 import app.kankibox.model.ClashProfile
 import app.kankibox.model.DnsMode
 import app.kankibox.model.Node
@@ -9,11 +11,11 @@ import app.kankibox.model.Subscription
 import app.kankibox.model.text
 import app.kankibox.store.AppState
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonArrayBuilder
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
-import kotlinx.serialization.json.JsonArrayBuilder
-import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -39,21 +41,29 @@ class RuntimeProfile private constructor(
     val main: String,
     val profileId: String?,
     private val plan: ClashPlan?,
+    private val firstName: String?,
 ) {
-    /** What the core should have picked: the main group's server or [AUTO], or a profile's picks. */
+    /**
+     * What the core should have picked: a Clash profile's stored picks that still fit it, or in
+     * KankiBox's own shape [PROXY] on [target].
+     */
     fun selection(state: AppState): Map<String, String> {
         if (plan != null) {
             val picks = state.subscriptions.firstOrNull { it.id == profileId }?.picks.orEmpty()
             return picks.filter { (group, member) -> plan.canPick(group, member) }
         }
         val settings = state.settings
-        val chosen = settings.selectedNodeId?.let(nameOf::get)
-        val target = when {
-            settings.autoSelect && nameOf.size > 1 -> AUTO
-            chosen != null -> chosen
-            else -> return emptyMap()
-        }
-        return mapOf(PROXY to target)
+        return target(settings.selectedNodeId, settings.autoSelect)?.let { mapOf(PROXY to it) }.orEmpty()
+    }
+
+    /**
+     * What [PROXY] picks in KankiBox's own shape for [nodeId] and [auto]: [AUTO] when asked, else
+     * the chosen node, else the first one, so what runs is always the server the app shows; null
+     * only when there are no servers.
+     */
+    fun target(nodeId: String?, auto: Boolean): String? = when {
+        auto && nameOf.size > 1 -> AUTO
+        else -> nodeId?.let(nameOf::get) ?: firstName
     }
 
     /** What a Clash profile lost to servers and providers that are gone; empty for KankiBox's own shape. */
@@ -77,7 +87,7 @@ class RuntimeProfile private constructor(
         fun build(settings: Settings, nodes: List<Node>, geo: GeoFiles, active: Subscription? = null): RuntimeProfile {
             val profile = active?.activeProfile?.takeIf { it.groups.isNotEmpty() }
             if (active != null && profile != null) return buildProfile(settings, nodes.filter { it.group == active.id }, geo, active.id, profile)
-            val names = uniqueNames(nodes, setOf(PROXY, AUTO) + ClashPlan.BUILTINS, Node::name)
+            val names = uniqueNames(nodes, setOf(PROXY, AUTO) + ClashProfile.BUILTINS, Node::name)
             val proxyNames = nodes.map { names.getValue(it.id) }
             val json = buildJsonObject {
                 general(settings)
@@ -85,18 +95,19 @@ class RuntimeProfile private constructor(
                 put("proxy-groups", groups(proxyNames, settings))
                 putJsonArray("rules") { addStrings(rules(settings, geo, PROXY)) }
             }
-            return RuntimeProfile(json, names, PROXY, null, null)
+            return RuntimeProfile(json, names, PROXY, null, null, proxyNames.firstOrNull())
         }
 
         /** A Clash profile's servers, groups, providers and rules, behind KankiBox's own first rules. */
         private fun buildProfile(settings: Settings, nodes: List<Node>, geo: GeoFiles, id: String, profile: ClashProfile): RuntimeProfile {
             // A profile's groups and rules name its servers as written, not as the list shows them.
-            val names = uniqueNames(nodes, profile.groupNames.toSet() + ClashPlan.BUILTINS) { it.profileName }
+            val names = uniqueNames(nodes, profile.groupNames.toSet() + ClashProfile.BUILTINS) { it.profileName }
             val plan = ClashPlan.of(profile, names.values.toSet())
             val json = buildJsonObject {
                 general(settings)
-                put("proxies", proxies(nodes, names, outbounds = names.values.toSet() + profile.groupNames + ClashPlan.BUILTINS))
-                put("proxy-groups", JsonArray(plan.groups))
+                put("proxies", proxies(nodes, names, outbounds = names.values.toSet() + profile.groupNames + ClashProfile.BUILTINS))
+                // Global mode routes through GLOBAL, which the core starts on DIRECT: here it holds the main group.
+                put("proxy-groups", JsonArray(plan.groups + globalGroup(plan.main)))
                 if (plan.proxyProviders.isNotEmpty()) put("proxy-providers", JsonObject(plan.proxyProviders))
                 if (plan.ruleProviders.isNotEmpty()) put("rule-providers", JsonObject(plan.ruleProviders))
                 if (plan.subRules.isNotEmpty()) put("sub-rules", JsonObject(plan.subRules.mapValues { (_, rules) -> JsonArray(rules.map(::JsonPrimitive)) }))
@@ -105,7 +116,7 @@ class RuntimeProfile private constructor(
                     addStrings(plan.rules)
                 }
             }
-            return RuntimeProfile(json, names, plan.main, id, plan)
+            return RuntimeProfile(json, names, plan.main, id, plan, firstName = null)
         }
 
         private fun JsonObjectBuilder.general(settings: Settings) {
@@ -132,7 +143,8 @@ class RuntimeProfile private constructor(
                 same.associate { it.profileName to names.getValue(it.id) }
             }
             return JsonArray(nodes.map { node ->
-                val out = node.proxy.toMutableMap()
+                // Hardened again here, so servers saved before a hardening rule existed run with it too.
+                val out = Hardening.apply(node.proxy).toMutableMap()
                 out["name"] = JsonPrimitive(names.getValue(node.id))
                 node.proxy.text("dialer-proxy")?.let { via ->
                     val target = renamed[node.group]?.get(via) ?: via.takeIf(outbounds::contains)
@@ -171,12 +183,21 @@ class RuntimeProfile private constructor(
             put("ipv6", settings.ipv6)
             put("enhanced-mode", if (settings.dnsMode == DnsMode.FAKE_IP) "fake-ip" else "redir-host")
             if (settings.dnsMode == DnsMode.FAKE_IP) putJsonArray("fake-ip-filter") { addStrings(FAKE_IP_FILTER) }
-            put("respect-rules", settings.routing == RoutingMode.RULE)
+            // Through the tunnel the remote resolvers are reached the way traffic is (rules, or the
+            // GLOBAL group); with nothing proxied they would be dialed directly, where DoH is often
+            // blocked, so DIRECT mode resolves with the direct servers.
+            put("respect-rules", settings.routing != RoutingMode.DIRECT)
             putJsonArray("default-nameserver") { addStrings(direct.filter(::isPlainIp).ifEmpty { listOf("1.1.1.1") }) }
-            putJsonArray("nameserver") { addStrings(settings.remoteDns) }
+            putJsonArray("nameserver") { addStrings(if (settings.routing == RoutingMode.DIRECT) direct else settings.remoteDns) }
             putJsonArray("proxy-server-nameserver") { addStrings(direct) }
             putJsonArray("direct-nameserver") { addStrings(direct) }
             if (settings.iranDirect) putJsonObject("nameserver-policy") { put("+.ir", JsonArray(direct.map(::JsonPrimitive))) }
+        }
+
+        private fun globalGroup(main: String) = buildJsonObject {
+            put("name", CoreApi.GLOBAL)
+            put("type", "select")
+            putJsonArray("proxies") { add(main) }
         }
 
         private fun groups(names: List<String>, settings: Settings) = buildJsonArray {
@@ -190,6 +211,9 @@ class RuntimeProfile private constructor(
                     if (names.isEmpty()) add("DIRECT")
                 }
             })
+            // Global mode routes through the group named GLOBAL. The core's own one starts on
+            // DIRECT, which would send everything outside the tunnel; this one only holds PROXY.
+            add(globalGroup(PROXY))
             if (auto) {
                 add(buildJsonObject {
                     put("name", AUTO)

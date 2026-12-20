@@ -10,6 +10,9 @@ val signingStore: String? = System.getenv("KB_KEYSTORE")
 val signingPass: String? = System.getenv("KB_KEYSTORE_PASS")
 val signingAlias: String? = System.getenv("KB_KEY_ALIAS")
 val canSignRelease = !signingStore.isNullOrEmpty() && !signingPass.isNullOrEmpty() && !signingAlias.isNullOrEmpty()
+// CI's installable test copy of the release build (R8 and all), signed with the debug key so it
+// installs over the debug APK. The release key, when set, always wins; it is never published.
+val releaseTestSigning = System.getenv("KB_RELEASE_TEST_SIGNING") == "debug"
 
 android {
     namespace = "app.kankibox"
@@ -40,7 +43,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (canSignRelease) signingConfigs.getByName("release") else null
+            signingConfig = when {
+                canSignRelease -> signingConfigs.getByName("release")
+                releaseTestSigning -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
     }
 

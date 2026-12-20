@@ -1,7 +1,7 @@
 package app.kankibox.store
 
-import android.util.Log
 import app.kankibox.core.CoreJson
+import app.kankibox.util.AppLog
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,35 +47,44 @@ class StateStore(private val file: File, private val sealer: Sealer, private val
     private suspend fun commit(transform: (AppState) -> AppState): AppState {
         val next = transform(current.value)
         if (next != current.value) {
-            withContext(io) { file.writeAtomically(sealer.seal(CoreJson.encodeToString(AppState.serializer(), next).toByteArray())) }
+            withContext(io) { write(next) }
             current.value = next
         }
         return next
     }
 
+    private fun write(state: AppState) {
+        file.writeAtomically(sealer.seal(CoreJson.encodeToString(AppState.serializer(), state).toByteArray()))
+    }
+
     private fun read(): AppState {
         if (!file.exists()) return AppState()
-        return try {
+        val saved = try {
             CoreJson.decodeFromString(AppState.serializer(), sealer.open(file.readBytes()).decodeToString())
         } catch (error: GeneralSecurityException) {
-            setAside("cannot be decrypted", error)
+            return setAside("cannot be decrypted", error)
         } catch (error: SerializationException) {
-            setAside("is damaged", error)
+            return setAside("is damaged", error)
         } catch (error: IllegalArgumentException) {
-            setAside("is damaged", error)
+            return setAside("is damaged", error)
         }
+        // Older versions could give two servers of one subscription the same id (the profile the
+        // core runs then names a proxy twice and is refused) and left a subscription's servers
+        // unselected. Repaired once, and saved.
+        val repaired = saved.repaired()
+        if (repaired != saved) {
+            AppLog.w("store: repaired saved state (${saved.nodes.size - saved.nodes.distinctBy { it.id }.size} shared ids)")
+            write(repaired)
+        }
+        return repaired
     }
 
     /** Keeps the unreadable file for inspection and starts empty instead of failing every launch. */
     private fun setAside(reason: String, error: Exception): AppState {
-        Log.e(TAG, "store: saved state $reason", error)
+        AppLog.e("store: saved state $reason; set aside, starting fresh", error)
         val aside = File(file.parentFile, "${file.name}.unreadable")
         if (!file.renameTo(aside)) throw IOException("Saved state $reason and cannot be moved aside", error)
         loadProblem = "Saved servers and settings $reason; starting fresh."
         return AppState()
-    }
-
-    private companion object {
-        const val TAG = "KankiBox"
     }
 }

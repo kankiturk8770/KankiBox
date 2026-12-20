@@ -7,7 +7,6 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.net.URI
 import java.net.URISyntaxException
-import java.net.URLDecoder
 
 /**
  * `masque://` links in the format v2rayNG writes (fmt/MasqueFmt.kt):
@@ -16,6 +15,7 @@ import java.net.URLDecoder
  */
 object MasqueLink {
     const val SCHEME = "masque://"
+    private const val WHAT = "MASQUE"
 
     fun isLink(line: String): Boolean = line.regionMatches(0, SCHEME, 0, SCHEME.length, ignoreCase = true)
 
@@ -27,16 +27,16 @@ object MasqueLink {
         }
         val host = uri.host?.trim('[', ']')?.takeIf { it.isNotEmpty() } ?: throw ImportException("MASQUE link has no server")
         val port = uri.port.takeIf { it in 1..65535 } ?: throw ImportException("MASQUE link has no valid port")
-        val privateKey = uri.rawUserInfo?.let(::decode)?.takeIf { it.isNotEmpty() }
+        val privateKey = uri.rawUserInfo?.let { LinkQuery.decode(it, WHAT) }?.takeIf { it.isNotEmpty() }
             ?: throw ImportException("MASQUE link has no private key")
-        val query = queryOf(uri.rawQuery)
+        val query = LinkQuery.parse(uri.rawQuery, WHAT)
         val publicKey = query["publickey"]?.takeIf { it.isNotEmpty() }
             ?: throw ImportException("MASQUE link has no server public key")
         val alpn = query["alpn"]?.trim()?.lowercase()?.ifEmpty { null } ?: "h3"
         if (alpn != "h3" && alpn != "h2") throw ImportException("MASQUE link alpn must be h3 or h2, not $alpn")
         val addresses = query["address"].orEmpty().split(',').map { it.trim().substringBefore('/') }.filter { it.isNotEmpty() }
         val dns = query["dns"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        val name = uri.rawFragment?.let(::decode)?.trim()?.ifEmpty { null } ?: "MASQUE $host"
+        val name = uri.rawFragment?.let(LinkQuery::lenient)?.trim()?.ifEmpty { null } ?: "MASQUE $host"
         return buildJsonObject {
             put("name", name)
             put("type", "masque")
@@ -55,12 +55,4 @@ object MasqueLink {
             put("udp", true)
         }
     }
-
-    private fun queryOf(raw: String?): Map<String, String> =
-        raw.orEmpty().split('&').filter { '=' in it }.associate { pair ->
-            val key = pair.substringBefore('=').lowercase()
-            key to decode(pair.substringAfter('='))
-        }
-
-    private fun decode(value: String): String = URLDecoder.decode(value.replace("+", "%2B"), "UTF-8")
 }

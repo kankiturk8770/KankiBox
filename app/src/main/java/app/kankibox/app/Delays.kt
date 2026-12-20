@@ -7,6 +7,7 @@ import app.kankibox.core.DelayResult
 import app.kankibox.core.resubscribing
 import app.kankibox.model.Settings
 import app.kankibox.store.StateStore
+import app.kankibox.util.AppLog
 import app.kankibox.vpn.CoreController
 import app.kankibox.vpn.VpnState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,10 +63,17 @@ class Delays(
             val names = wanted.mapNotNull { profile.nameOf[it.id] }
             val missed = run(names, idOf, state.settings, last = false)
             if (missed.isNotEmpty()) run(missed, idOf, state.settings, last = true)
+            val got = results.value.filterKeys { id -> wanted.any { it.id == id } }.values
+            AppLog.i(
+                "delay: tested ${wanted.size} servers: ${got.count { it is Delay.Ms }} answered, " +
+                    "${got.count { it == Delay.Timeout }} timed out, ${got.count { it == Delay.Failed }} failed",
+            )
             null
         } catch (error: CoreCallException) {
+            AppLog.w("delay: test failed", error)
             error.message
         } catch (error: CoreUnavailableException) {
+            AppLog.w("delay: test failed", error)
             error.message
         } finally {
             // Anything the core never answered for is a failure, not an endless spinner.

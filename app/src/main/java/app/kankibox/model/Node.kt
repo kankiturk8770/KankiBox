@@ -2,11 +2,10 @@ package app.kankibox.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * One server: [proxy] is its definition as a Clash/Concord proxy map, exactly what the core runs.
@@ -27,21 +26,24 @@ data class Node(
     /** The name a Clash profile's groups and rules know it by: as imported, whatever it was renamed to here. */
     val profileName: String get() = proxy.text("name") ?: name
     val server: String get() = proxy.text("server").orEmpty()
-    val port: Int get() = proxy["port"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+    val port: Int get() = proxy.text("port")?.toIntOrNull() ?: 0
 
     /** The transport under the protocol: tcp, ws, grpc, h2, xhttp, httpupgrade, quic, udp… */
     val transport: String
         get() = when (type) {
             "hysteria", "hysteria2", "tuic", "wireguard", "masque", "shadowquic" ->
                 if (type == "masque") proxy.text("network") ?: "h3" else "udp"
-            else -> proxy.text("network") ?: "tcp"
+            else -> when {
+                proxy.obj("ws-opts")?.bool("v2ray-http-upgrade") == true -> "httpupgrade"
+                else -> proxy.text("network") ?: "tcp"
+            }
         }
 
     /** tls, reality or none. */
     val security: String
         get() = when {
             proxy["reality-opts"] != null -> "reality"
-            proxy["tls"]?.jsonPrimitive?.booleanOrNull == true -> "tls"
+            proxy.bool("tls") == true -> "tls"
             type in TLS_ALWAYS -> "tls"
             else -> "none"
         }
@@ -50,7 +52,7 @@ data class Node(
     val supportsUdp: Boolean
         get() = when (type) {
             in UDP_NATIVE -> true
-            else -> proxy["udp"]?.jsonPrimitive?.booleanOrNull ?: false
+            else -> proxy.bool("udp") ?: false
         }
 
     companion object {
@@ -60,8 +62,11 @@ data class Node(
     }
 }
 
-internal fun JsonObject.text(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull
+// Saved and imported proxies are untrusted shapes: a key holding the wrong kind of value reads as absent.
+internal fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
-internal fun JsonObject.int(key: String): Int? = this[key]?.jsonPrimitive?.intOrNull
+internal fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
 
-internal fun JsonObject.obj(key: String): JsonObject? = (this[key] as? JsonObject)?.jsonObject
+internal fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
+
+internal fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject

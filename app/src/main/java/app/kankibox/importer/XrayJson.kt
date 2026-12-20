@@ -11,7 +11,6 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -185,12 +184,15 @@ object XrayJson {
 
     /** Transport and TLS/REALITY of `streamSettings`, as Clash keys. */
     private fun JsonObjectBuilder.streamOpts(stream: JsonObject, sniKey: String, tlsDefault: Boolean = false) {
-        val network = when (val raw = stream.str("network")?.lowercase() ?: "tcp") {
+        val named = when (val raw = stream.str("network")?.lowercase() ?: "tcp") {
             "raw" -> "tcp"
             "splithttp" -> "xhttp"
             "http" -> "h2"
             else -> raw
         }
+        // TCP with the HTTP header disguise is the core's `http` network (Xray's `http` is h2, above).
+        val tcpHeader = (stream.objOf("rawSettings") ?: stream.objOf("tcpSettings"))?.objOf("header")
+        val network = if (named == "tcp" && tcpHeader?.str("type")?.lowercase() == "http") "http" else named
         if (network !in SUPPORTED_NETWORKS) throw ImportException("transport '$network' is not supported")
         if (network != "tcp") put("network", network)
         when (network) {
@@ -204,6 +206,20 @@ object XrayJson {
             }
             "grpc" -> putJsonObject("grpc-opts") {
                 stream.objOf("grpcSettings")?.str("serviceName")?.let { put("grpc-service-name", it) }
+            }
+            "http" -> putJsonObject("http-opts") {
+                val request = tcpHeader?.objOf("request")
+                request?.str("method")?.let { put("method", it) }
+                strings(request?.get("path")).takeIf { it.isNotEmpty() }?.let { paths ->
+                    putJsonArray("path") { paths.forEach { add(JsonPrimitive(it)) } }
+                }
+                request?.objOf("headers")?.let { headers ->
+                    putJsonObject("headers") {
+                        headers.forEach { (key, value) ->
+                            strings(value).takeIf { it.isNotEmpty() }?.let { values -> putJsonArray(key) { values.forEach { add(JsonPrimitive(it)) } } }
+                        }
+                    }
+                }
             }
             "h2" -> putJsonObject("h2-opts") {
                 val h2 = stream.objOf("httpSettings")
@@ -219,7 +235,7 @@ object XrayJson {
                 xhttp?.str("mode")?.let { put("mode", it) }
                 val extra = xhttp?.objOf("extra")
                 extra?.str("xPaddingBytes")?.let { put("x-padding-bytes", it) }
-                extra?.get("noGRPCHeader")?.jsonPrimitive?.booleanOrNull?.let { put("no-grpc-header", it) }
+                extra?.bool("noGRPCHeader")?.let { put("no-grpc-header", it) }
                 extra?.str("scMaxEachPostBytes")?.let { put("sc-max-each-post-bytes", it) }
                 extra?.str("scMinPostsIntervalMs")?.let { put("sc-min-posts-interval-ms", it) }
             }
@@ -230,7 +246,7 @@ object XrayJson {
                 put("tls", true)
                 tls?.str("serverName")?.let { put(sniKey, it) }
                 tls?.str("fingerprint")?.let { put("client-fingerprint", it) }
-                if (tls?.get("allowInsecure")?.jsonPrimitive?.booleanOrNull == true) put("skip-cert-verify", true)
+                if (tls?.bool("allowInsecure") == true) put("skip-cert-verify", true)
                 strings(tls?.get("alpn")).takeIf { it.isNotEmpty() }?.let { alpn ->
                     putJsonArray("alpn") { alpn.forEach { add(JsonPrimitive(it)) } }
                 }
@@ -280,9 +296,11 @@ object XrayJson {
 
     private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
 
+    private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
+
     private fun JsonObject.objOf(key: String): JsonObject? = this[key] as? JsonObject
 
     private val NON_PROXY = setOf("freedom", "blackhole", "dns", "loopback")
-    private val SUPPORTED_NETWORKS = setOf("tcp", "ws", "httpupgrade", "grpc", "h2", "xhttp")
+    private val SUPPORTED_NETWORKS = setOf("tcp", "http", "ws", "httpupgrade", "grpc", "h2", "xhttp")
     private const val MAX_ERROR = 200
 }
