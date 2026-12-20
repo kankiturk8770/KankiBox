@@ -46,6 +46,22 @@ class CoreController(private val core: CoreApi, private val home: File) {
         running.selection(state).forEach { (group, member) -> core.select(group, member) }
     }
 
+    /**
+     * What the core finds wrong with the profile [state] would run, without running it: settings
+     * are checked with this before they are saved, so a change the core refuses never lands.
+     */
+    suspend fun check(state: AppState): List<String> {
+        val profile = RuntimeProfile.build(state.settings, state.nodes, geoFiles(), state.activeProfile())
+        // Beside the real profile, so geo databases and providers resolve the same way.
+        val file = File.createTempFile("check-", ".yaml", home)
+        try {
+            file.writeText(profile.json.toString())
+            return core.validate(file.absolutePath)
+        } finally {
+            if (!file.delete()) AppLog.w("core: could not delete ${file.name}")
+        }
+    }
+
     private suspend fun install(state: AppState, active: Subscription?): RuntimeProfile {
         val geo = geoFiles()
         val profile = RuntimeProfile.build(state.settings, state.nodes, geo, active)

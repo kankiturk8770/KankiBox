@@ -22,8 +22,11 @@ import app.kankibox.importer.ImportException
 import app.kankibox.importer.Imported
 import app.kankibox.importer.ShareText
 import app.kankibox.importer.SubscriptionFetcher
+import app.kankibox.model.CoreOptions
 import app.kankibox.model.Node
 import app.kankibox.model.Settings
+import app.kankibox.profile.CoreOverride
+import app.kankibox.profile.OverrideException
 import app.kankibox.profile.RuntimeProfile
 import app.kankibox.store.activeProfile
 import app.kankibox.store.choice
@@ -495,6 +498,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateSettings(transform: (Settings) -> Settings) = launchSaving { graph.library.updateSettings(transform) }
 
+    /**
+     * Changes the core's own options once the core has read the profile they make: a change it
+     * refuses is not saved, and its reason is shown. [onSaved] runs once it is.
+     */
+    fun updateCoreOptions(transform: (CoreOptions) -> CoreOptions, onSaved: () -> Unit = {}) = action(CORE_OPTIONS) {
+        val current = state.value
+        val next = current.copy(settings = current.settings.copy(core = transform(current.settings.core)))
+        val issues = graph.controller.check(next)
+        if (issues.isNotEmpty()) {
+            AppLog.w("ui: core options refused: ${issues.first()}")
+            return@action say(text(R.string.core_refused, issues.first()))
+        }
+        graph.library.updateSettings { it.copy(core = transform(it.core)) }
+        onSaved()
+    }
+
+    /** Saves [text] as the core option override (`CoreOverride`), checked like any other core option. */
+    fun saveCoreOverride(text: String, onSaved: () -> Unit) {
+        val override = try {
+            CoreOverride.parse(text)
+        } catch (error: OverrideException) {
+            return say(error.message.orEmpty())
+        }
+        updateCoreOptions({ it.copy(override = override) }) {
+            say(text(R.string.saved))
+            onSaved()
+        }
+    }
+
     fun updateGeo(type: String) = action("geo:$type") {
         graph.core.updateGeo(type)
         say(text(R.string.geo_updated))
@@ -546,6 +578,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         const val DEEP_LINK_SCHEME = "kankibox"
         const val SAVE_SERVER = "save-server"
+        const val CORE_OPTIONS = "core-options"
         const val TRACE_URL = "https://www.cloudflare.com/cdn-cgi/trace"
         const val PROBE_TIMEOUT_MS = 8_000L
         const val MAX_NAME = 64

@@ -4,6 +4,7 @@ import app.kankibox.core.CoreApi
 import app.kankibox.importer.Hardening
 import app.kankibox.model.ClashProfile
 import app.kankibox.model.DnsMode
+import app.kankibox.model.FakeIpFilterMode
 import app.kankibox.model.Node
 import app.kankibox.model.RoutingMode
 import app.kankibox.model.Settings
@@ -97,12 +98,12 @@ class RuntimeProfile private constructor(
             val names = uniqueNames(nodes, setOf(PROXY, AUTO) + ClashProfile.BUILTINS, Node::name)
             val proxyNames = nodes.map { names.getValue(it.id) }
             val json = buildJsonObject {
-                general(settings)
+                general(settings, geo)
                 put("proxies", proxies(nodes, names, outbounds = names.values.toSet()))
                 put("proxy-groups", groups(proxyNames, settings))
                 putJsonArray("rules") { addStrings(rules(settings, geo, PROXY)) }
             }
-            return RuntimeProfile(json, names, PROXY, null, null, proxyNames.firstOrNull())
+            return RuntimeProfile(CoreOverride.merge(json, settings.core.override), names, PROXY, null, null, proxyNames.firstOrNull())
         }
 
         /**
@@ -118,7 +119,7 @@ class RuntimeProfile private constructor(
             val plan = ClashPlan.of(profile, names.values.toSet())
             val testNames = uniqueNames(others, names.values.toSet() + profile.groupNames + ClashProfile.BUILTINS) { TEST_PREFIX + it.name }
             val json = buildJsonObject {
-                general(settings)
+                general(settings, geo)
                 val outbounds = names.values.toSet() + profile.groupNames + ClashProfile.BUILTINS
                 // Tested on their own: a chain through another server is left off them.
                 val tested = proxies(others, testNames, outbounds = emptySet()).map { JsonObject(it.jsonObject - "dialer-proxy") }
@@ -133,7 +134,7 @@ class RuntimeProfile private constructor(
                     addStrings(plan.rules)
                 }
             }
-            return RuntimeProfile(json, names + testNames, plan.main, id, plan, firstName = null)
+            return RuntimeProfile(CoreOverride.merge(json, settings.core.override), names + testNames, plan.main, id, plan, firstName = null)
         }
 
         /** A group that takes every server (`include-all`, `include-all-proxies`) leaves the test-only ones out. */
@@ -144,19 +145,55 @@ class RuntimeProfile private constructor(
             return JsonObject(group + ("exclude-filter" to JsonPrimitive(filter)))
         }
 
-        private fun JsonObjectBuilder.general(settings: Settings) {
+        private fun JsonObjectBuilder.general(settings: Settings, geo: GeoFiles) {
+            val core = settings.core
             put("mode", settings.routing.name.lowercase())
             put("log-level", settings.logLevel)
             put("ipv6", settings.ipv6)
-            put("unified-delay", true)
-            put("tcp-concurrent", true)
+            put("unified-delay", core.unifiedDelay)
+            put("tcp-concurrent", core.tcpConcurrent)
+            if (core.keepAliveIntervalS > 0) put("keep-alive-interval", core.keepAliveIntervalS)
+            if (core.keepAliveIdleS > 0) put("keep-alive-idle", core.keepAliveIdleS)
+            if (core.disableKeepAlive) put("disable-keep-alive", true)
+            if (core.globalUa.isNotBlank()) put("global-ua", core.globalUa.trim())
             put("allow-lan", settings.localProxy && settings.allowLan)
             if (settings.localProxy) {
                 put("mixed-port", settings.localProxyPort)
                 put("bind-address", if (settings.allowLan) "*" else "127.0.0.1")
             }
             put("sniffer", sniffer(settings))
-            put("dns", dns(settings))
+            put("dns", dns(settings, geo))
+            hosts(core.hosts)?.let { put("hosts", it) }
+            if (core.ntp) {
+                putJsonObject("ntp") {
+                    put("enable", true)
+                    put("server", core.ntpServer.trim())
+                    put("port", core.ntpPort)
+                    put("interval", core.ntpIntervalMin)
+                    // Android gives an app no way to set the clock: the core keeps its own.
+                    put("write-to-system", false)
+                }
+            }
+            val geoUrls = listOf("mmdb" to core.geoMmdbUrl, "asn" to core.geoAsnUrl, "geosite" to core.geoSiteUrl).filter { it.second.isNotBlank() }
+            if (geoUrls.isNotEmpty()) putJsonObject("geox-url") { geoUrls.forEach { (key, url) -> put(key, url.trim()) } }
+            if (core.geoAutoUpdate) {
+                put("geo-auto-update", true)
+                put("geo-update-interval", core.geoUpdateHours)
+            }
+            if (core.storeFakeIp) putJsonObject("profile") { put("store-fake-ip", true) }
+        }
+
+        /** `domain=address[,address]` lines as the core's `hosts` map; null when there are none. */
+        private fun hosts(lines: List<String>): JsonObject? {
+            val entries = pairs(lines).map { (domain, addresses) -> domain to if (addresses.size == 1) JsonPrimitive(addresses.single()) else JsonArray(addresses.map(::JsonPrimitive)) }
+            return if (entries.isEmpty()) null else JsonObject(entries.toMap())
+        }
+
+        /** `key=value[,value]` lines, as written in the settings; a line without both sides is not one. */
+        fun pairs(lines: List<String>): List<Pair<String, List<String>>> = lines.mapNotNull { line ->
+            val key = line.substringBefore('=', "").trim()
+            val values = line.substringAfter('=', "").split(',').map(String::trim).filter(String::isNotEmpty)
+            if (key.isEmpty() || values.isEmpty()) null else key to values
         }
 
         /**
@@ -191,23 +228,48 @@ class RuntimeProfile private constructor(
         }
 
         private fun sniffer(settings: Settings) = buildJsonObject {
+            val core = settings.core
             put("enable", settings.sniffing)
-            put("force-dns-mapping", true)
-            put("parse-pure-ip", true)
-            put("override-destination", true)
+            put("force-dns-mapping", core.forceDnsMapping)
+            put("parse-pure-ip", core.parsePureIp)
+            put("override-destination", core.overrideDestination)
             putJsonObject("sniff") {
-                putJsonObject("HTTP") { putJsonArray("ports") { add(80); add("8080-8880") } }
-                putJsonObject("TLS") { putJsonArray("ports") { add(443); add(8443) } }
-                putJsonObject("QUIC") { putJsonArray("ports") { add(443); add(8443) } }
+                listOf("HTTP" to core.sniffHttpPorts, "TLS" to core.sniffTlsPorts, "QUIC" to core.sniffQuicPorts).forEach { (protocol, ports) ->
+                    if (ports.isNotEmpty()) putJsonObject(protocol) { putJsonArray("ports") { ports.forEach { port -> port.toIntOrNull()?.let(::add) ?: add(port) } } }
+                }
             }
+            if (core.sniffForceDomains.isNotEmpty()) putJsonArray("force-domain") { addStrings(core.sniffForceDomains) }
+            if (core.sniffSkipDomains.isNotEmpty()) putJsonArray("skip-domain") { addStrings(core.sniffSkipDomains) }
         }
 
-        private fun dns(settings: Settings) = buildJsonObject {
+        private fun dns(settings: Settings, geo: GeoFiles) = buildJsonObject {
             val direct = settings.directDns
+            val core = settings.core
             put("enable", true)
             put("ipv6", settings.ipv6)
             put("enhanced-mode", if (settings.dnsMode == DnsMode.FAKE_IP) "fake-ip" else "redir-host")
-            if (settings.dnsMode == DnsMode.FAKE_IP) putJsonArray("fake-ip-filter") { addStrings(FAKE_IP_FILTER) }
+            if (settings.dnsMode == DnsMode.FAKE_IP) {
+                if (core.fakeIpRange.isNotBlank()) put("fake-ip-range", core.fakeIpRange.trim())
+                // A whitelist names the only domains given fake IPs: KankiBox's own exceptions do not belong in it.
+                val whitelist = core.fakeIpFilterMode == FakeIpFilterMode.WHITELIST
+                if (whitelist) put("fake-ip-filter-mode", "whitelist")
+                putJsonArray("fake-ip-filter") { addStrings(if (whitelist) core.fakeIpFilter else FAKE_IP_FILTER + core.fakeIpFilter) }
+            }
+            if (!core.useHosts) put("use-hosts", false)
+            if (!core.useSystemHosts) put("use-system-hosts", false)
+            if (core.preferH3) put("prefer-h3", true)
+            if (core.cacheAlgorithm.isNotEmpty()) put("cache-algorithm", core.cacheAlgorithm)
+            if (core.fallbackDns.isNotEmpty()) {
+                putJsonArray("fallback") { addStrings(core.fallbackDns) }
+                putJsonObject("fallback-filter") {
+                    // GeoIP needs the database; without it the filter goes by addresses and domains only.
+                    val geoip = core.fallbackGeoip && geo.geoip
+                    put("geoip", geoip)
+                    if (geoip && core.fallbackGeoipCode.isNotBlank()) put("geoip-code", core.fallbackGeoipCode.trim())
+                    if (core.fallbackIpcidr.isNotEmpty()) putJsonArray("ipcidr") { addStrings(core.fallbackIpcidr) }
+                    if (core.fallbackDomain.isNotEmpty()) putJsonArray("domain") { addStrings(core.fallbackDomain) }
+                }
+            }
             // Through the tunnel the remote resolvers are reached the way traffic is (rules, or the
             // GLOBAL group); with nothing proxied they would be dialed directly, where DoH is often
             // blocked, so DIRECT mode resolves with the direct servers.
@@ -216,7 +278,10 @@ class RuntimeProfile private constructor(
             putJsonArray("nameserver") { addStrings(if (settings.routing == RoutingMode.DIRECT) direct else settings.remoteDns) }
             putJsonArray("proxy-server-nameserver") { addStrings(direct) }
             putJsonArray("direct-nameserver") { addStrings(direct) }
-            if (settings.iranDirect) putJsonObject("nameserver-policy") { put("+.ir", JsonArray(direct.map(::JsonPrimitive))) }
+            val policy = pairs(core.nameserverPolicy).map { (pattern, servers) -> pattern to JsonArray(servers.map(::JsonPrimitive)) }.toMap()
+            val iran = if (settings.iranDirect) mapOf("+.ir" to JsonArray(direct.map(::JsonPrimitive))) else emptyMap()
+            // The user's own entries win over KankiBox's for the same pattern.
+            if (iran.isNotEmpty() || policy.isNotEmpty()) put("nameserver-policy", JsonObject(iran + policy))
         }
 
         private fun globalGroup(main: String) = buildJsonObject {
