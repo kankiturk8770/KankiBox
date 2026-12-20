@@ -113,10 +113,12 @@ class Importer(private val core: CoreApi, private val home: File) {
     private suspend fun fromLinks(lines: List<String>, skipped: MutableList<String>): List<Imported> {
         val prepared = lines.map(LinkGaps::prepare)
         val decoded = coreRead { core.decodeLinks(prepared) }
-        return lines.indices.mapNotNull { index ->
-            val proxy = decoded.getOrNull(index)
-            if (proxy == null && "://" in lines[index]) skipped += "Unsupported link: ${lines[index].substringBefore("://")}://…"
-            proxy?.let { Imported(LinkGaps.complete(prepared[index], it), lines[index]) }
+        return lines.indices.flatMap { index ->
+            val read = decoded.getOrNull(index).orEmpty()
+            if (read.isEmpty() && "://" in lines[index]) skipped += "Unsupported link: ${lines[index].substringBefore("://")}://…"
+            // A line is one server's link; one that holds several (a nested list) has no single link to give back.
+            read.singleOrNull()?.let { listOf(Imported(LinkGaps.complete(prepared[index], it), lines[index])) }
+                ?: read.map(::Imported)
         }
     }
 

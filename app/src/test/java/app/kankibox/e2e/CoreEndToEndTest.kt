@@ -128,7 +128,7 @@ class CoreEndToEndTest {
                 val links = core.encodeLinks(nodes.map { it.proxy })
                 assertEquals(nodes.size, links.size)
                 val decoded = core.decodeLinks(links.filter(String::isNotBlank))
-                assertTrue("encoded links decode: $links", decoded.isNotEmpty() && decoded.all { it != null })
+                assertTrue("encoded links decode: $links", decoded.isNotEmpty() && decoded.all { it.size == 1 })
 
                 val traffic = withTimeout(10_000) { core.watchTraffic().first { it.totalDown > 0 } }
                 assertTrue(traffic.totalDown > 0)

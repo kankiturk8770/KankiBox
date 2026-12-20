@@ -144,13 +144,13 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
         call("proxy.select", buildJsonObject { put("group", group); put("proxy", proxy) })
     }
 
-    /** Decodes share links, one result per line: a proxy map, or null where the line is no link. */
-    suspend fun decodeLinks(lines: List<String>): List<JsonObject?> {
+    /** Decodes share links, one result per line: the proxies it holds (one for a link, none where it is no link). */
+    suspend fun decodeLinks(lines: List<String>): List<List<JsonObject>> {
         val result = call("convert.decodeLinks", buildJsonObject {
             put("lines", JsonArray(lines.map(::JsonPrimitive)))
         })
         return result.jsonObject["results"]?.jsonArray.orEmpty().map { entry ->
-            entry.jsonArray.firstOrNull() as? JsonObject
+            entry.jsonArray.filterIsInstance<JsonObject>()
         }
     }
 

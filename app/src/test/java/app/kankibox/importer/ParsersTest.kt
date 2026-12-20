@@ -213,6 +213,14 @@ class ParsersTest {
     }
 
     @Test
+    fun `a base64 body with CRLF lines decodes to the same lines as with LF`() {
+        val crlf = java.util.Base64.getEncoder().encodeToString("${Samples.VLESS_LINK}\r\n${Samples.HY2_LINK}\r\n".toByteArray())
+        assertEquals(listOf(Samples.VLESS_LINK, Samples.HY2_LINK), ShareText.lines(ShareText.decodeBase64Body(crlf)!!))
+        val control = java.util.Base64.getEncoder().encodeToString("${Samples.VLESS_LINK}\u0007".toByteArray())
+        assertNull("control bytes are no text body", ShareText.decodeBase64Body(control))
+    }
+
+    @Test
     fun `share text refuses a body over the cap`() {
         val big = "a".repeat(ShareText.MAX_BYTES + 1).byteInputStream()
         assertThrows(ImportException::class.java) { ShareText.readCapped(big) }

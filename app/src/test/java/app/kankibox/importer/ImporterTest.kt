@@ -64,6 +64,11 @@ class ImporterTest {
                                         text.startsWith("trojan://") -> buildJsonArray {
                                             add(buildJsonObject { put("name", "Trojan H2"); put("type", "trojan"); put("server", "203.0.113.9"); put("port", 443); put("network", "h2") })
                                         }
+                                        // As Concord reads a line that is itself a base64 list: every server in it.
+                                        text.startsWith("nested-list:") -> buildJsonArray {
+                                            add(buildJsonObject { put("name", "N1"); put("type", "hysteria2"); put("server", "203.0.113.10"); put("port", 443) })
+                                            add(buildJsonObject { put("name", "N2"); put("type", "hysteria2"); put("server", "203.0.113.11"); put("port", 443) })
+                                        }
                                         else -> JsonArray(emptyList())
                                     },
                                 )
@@ -126,6 +131,26 @@ class ImporterTest {
         val (_, importer) = core(temp.root)
         val body = java.util.Base64.getEncoder().encodeToString("${Samples.VLESS_LINK}\n${Samples.HY2_LINK}".toByteArray())
         assertEquals(2, importer.import(body).proxies.size)
+    }
+
+    @Test
+    fun `a base64 subscription with CRLF lines imports every server, each with its own link, as pasted`() = runBlocking {
+        val (_, importer) = core(temp.root)
+        val links = listOf(Samples.VLESS_LINK, Samples.HY2_LINK, Samples.WIREGUARD_LINK)
+        val body = java.util.Base64.getEncoder().encodeToString((links.joinToString("\r\n") + "\r\n").toByteArray())
+        val subscribed = importer.import(body, "sub-1")
+        val pasted = importer.import(links.joinToString("\n"))
+        assertEquals(listOf("wireguard", "vless", "hysteria2"), subscribed.proxies.map { it.proxy["type"]!!.jsonPrimitive.content })
+        assertEquals(pasted.proxies, subscribed.proxies)
+        assertEquals(listOf(Samples.WIREGUARD_LINK, Samples.VLESS_LINK, Samples.HY2_LINK), subscribed.proxies.map { it.link })
+    }
+
+    @Test
+    fun `a line the core reads as several servers keeps all of them, without one link for each`() = runBlocking {
+        val (_, importer) = core(temp.root)
+        val result = importer.import("${Samples.HY2_LINK}\nnested-list:aHkyOi8v")
+        assertEquals(listOf("HY2", "N1", "N2"), result.proxies.map { it.proxy["name"]!!.jsonPrimitive.content })
+        assertEquals(listOf(Samples.HY2_LINK, null, null), result.proxies.map { it.link })
     }
 
     @Test

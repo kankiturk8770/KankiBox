@@ -21,10 +21,11 @@ object ShareText {
         val compact = text.filterNot { it.isWhitespace() }
         if (compact.length < MIN_BASE64 || !base64Body.matches(text) || compact.contains("://")) return null
         val decoded = decodeBase64(compact) ?: return null
-        val body = decoded.decodeToString()
+        // Panels end the lines inside the base64 with CRLF as often as with LF.
+        val body = clean(decoded.decodeToString())
         // A real body decodes to readable text; random base64 decodes to control bytes.
         val readable = body.count { it == '\n' || it == '\t' || !it.isISOControl() }
-        return body.takeIf { readable == body.length && body.isNotBlank() }
+        return body.takeIf { readable == body.length && body.isNotEmpty() }
     }
 
     /** Standard or URL-safe base64, with or without padding; null when it is neither. */
