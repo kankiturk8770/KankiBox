@@ -117,6 +117,12 @@ class Delays(
         return names.filter { name -> idOf[name]?.let(now::get) == Delay.Testing }
     }
 
+    /** Drops what is known of [ids], for servers whose definition changed: an old result would be about another server. */
+    fun forget(ids: Set<String>) {
+        results.update { it - ids }
+        times.update { it - ids }
+    }
+
     private fun stamp(ids: Set<String>) {
         if (ids.isEmpty()) return
         val now = System.currentTimeMillis()

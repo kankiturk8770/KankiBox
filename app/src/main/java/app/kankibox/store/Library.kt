@@ -35,8 +35,11 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
         return added
     }
 
+    /** Renames or redefines a server; a changed definition drops the share link it was imported from, which no longer matches it. */
     suspend fun updateNode(id: String, name: String, proxy: JsonObject) {
-        store.update { state -> state.copy(nodes = state.nodes.map { if (it.id == id) it.copy(name = name, proxy = proxy) else it }) }
+        store.update { state ->
+            state.copy(nodes = state.nodes.map { if (it.id == id) it.copy(name = name, proxy = proxy, link = it.link.takeIf { _ -> it.proxy == proxy }) else it })
+        }
     }
 
     suspend fun deleteNodes(ids: Set<String>) {

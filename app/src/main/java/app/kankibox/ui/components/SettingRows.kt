@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -124,7 +126,8 @@ fun <T> ChoiceRow(title: String, options: List<T>, selected: T, label: @Composab
         { open = false },
         title = { Text(title) },
         text = {
-            Column {
+            // Long lists (ciphers, fingerprints) scroll inside the dialog.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 options.forEach { option ->
                     Row(
                         Modifier.fillMaxWidth().clickable { onSelect(option); open = false }.padding(vertical = 4.dp),

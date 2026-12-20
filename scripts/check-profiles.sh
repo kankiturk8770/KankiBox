@@ -36,8 +36,9 @@ fi
 
 failed=0
 for file in "${files[@]}"; do
-  # The core prints {"warnings": [...]} or {"error": "..."}; any error fails the build.
-  if out="$(timeout 60 "$bin" -t --android -c "$file" 2>&1)"; then
+  # The core prints {"warnings": [...]} or {"error": "..."}; any error fails the build, and so
+  # does a proxy option it ignores: a field the app writes must be one the core reads.
+  if out="$(timeout 60 "$bin" -t --android -c "$file" 2>&1)" && [[ "$out" != *'"code":"proxy_option"'* ]]; then
     echo "ok    $(basename "$file")  $out"
   else
     echo "FAIL  $(basename "$file")  $out" >&2

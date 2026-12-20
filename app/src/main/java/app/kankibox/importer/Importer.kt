@@ -63,6 +63,17 @@ class Importer(private val core: CoreApi, private val home: File) {
         return runnable
     }
 
+    /**
+     * A server typed in or edited by hand, with the same defaults as an import, once the core says
+     * it can run it; otherwise an [ImportException] with the core's reason. Its name stays as given.
+     */
+    suspend fun prepare(proxy: JsonObject): JsonObject {
+        val hardened = Hardening.apply(proxy, keepName = true)
+        val checked = runnable(listOf(Imported(hardened)), emptyList())
+        if (checked.proxies.isEmpty()) throw ImportException(checked.skipped.firstOrNull() ?: "The core cannot run this server")
+        return hardened
+    }
+
     /** Leaves out every proxy the core cannot carry traffic for, with why, so no imported server is dead on arrival. */
     private suspend fun runnable(proxies: List<Imported>, skipped: List<String>): ImportResult {
         val issues = coreRead { core.validateProxies(proxies.map { it.proxy }) }

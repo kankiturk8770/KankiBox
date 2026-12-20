@@ -2,6 +2,7 @@ package app.kankibox.e2e
 
 import app.kankibox.core.CoreApi
 import app.kankibox.core.RpcClient
+import app.kankibox.editor.ProxyForms
 import app.kankibox.importer.ImportResult
 import app.kankibox.importer.Importer
 import app.kankibox.model.Node
@@ -21,8 +22,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -67,6 +70,15 @@ class CoreEndToEndTest {
                 assertTrue(node.name, node.proxy["reality-opts"]!!.jsonObject["support-x25519mlkem768"]!!.jsonPrimitive.boolean)
             }
 
+            // Every server typed again into its form from nothing, as by a user copying it by hand:
+            // the form alone must reach it, and the editor's save path must let it through.
+            val typed = nodes.mapNotNull { node ->
+                val form = ProxyForms.of(node.type) ?: return@mapNotNull null
+                val proxy = importer.prepare(form.build(form.valuesOf(node.proxy), buildJsonObject { put("name", "typed ${node.name}") }))
+                Node("t-${node.id}", "typed ${node.name}", proxy)
+            }
+            assertEquals("every imported type has a form", nodes.size, typed.size)
+
             val settings = Settings(selectedNodeId = nodes.first().id, testUrl = target!!, delayTimeoutMs = 8000)
             val controller = CoreController(core, home)
             val profile = controller.apply(AppState(nodes = nodes, settings = settings))
@@ -99,6 +111,16 @@ class CoreEndToEndTest {
 
                 val traffic = withTimeout(10_000) { core.watchTraffic().first { it.totalDown > 0 } }
                 assertTrue(traffic.totalDown > 0)
+
+                // The typed copies on their own: two tunnels with one WireGuard key take turns at the server.
+                val typedProfile = controller.apply(AppState(nodes = typed, settings = settings.copy(selectedNodeId = typed.first().id)))
+                val typedDelays = withTimeout(60_000) {
+                    core.delayRun(typedProfile.nameOf.values.toList(), target, 8000, 4).onEach { println("e2e: typed $it") }.toList()
+                }.associate { it.proxy to it.value }
+                typed.forEach { node ->
+                    val delay = typedDelays[typedProfile.nameOf.getValue(node.id)]
+                    assertTrue("${node.name} (${node.protocolSummary()}): delay $delay", delay != null && delay > 0)
+                }
 
                 clashProfile(core, controller, results.map { it.second }, nodes, settings)
                 core.stopEngine()

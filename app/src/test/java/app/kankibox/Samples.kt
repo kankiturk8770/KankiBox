@@ -10,6 +10,21 @@ object Samples {
     const val PRESHARED = "bW4TjQlvfQCaSpS7AGxDEvdfAZezU4hALzelhmJCsBA="
     const val UUID = "9e144bbd-7e63-4bc4-840d-88a41b2d9c55"
 
+    /** A self-signed CA made for these tests alone; its key was thrown away. */
+    val TEST_CA = """
+        -----BEGIN CERTIFICATE-----
+        MIIBizCCATGgAwIBAgIUNqVBdUm5TX9OUfJhTr0aextjiwcwCgYIKoZIzj0EAwIw
+        GzEZMBcGA1UEAwwQS2Fua2lCb3ggdGVzdCBDQTAeFw0yNjEyMjAxNjIzNDRaFw0z
+        NjEyMTcxNjIzNDRaMBsxGTAXBgNVBAMMEEthbmtpQm94IHRlc3QgQ0EwWTATBgcq
+        hkjOPQIBBggqhkjOPQMBBwNCAAT8xLYWmHiYImwp2DRLPlTNrqUY1l9zuLCsctGF
+        8b1IxgbMLQIBPPMscM5w2kc5pzrDHyZ4OGHMKSRVPm7dCXzDo1MwUTAdBgNVHQ4E
+        FgQUsaFIiSB5/QkD9nqD/UReS77a0P4wHwYDVR0jBBgwFoAUsaFIiSB5/QkD9nqD
+        /UReS77a0P4wDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNIADBFAiEArt2D
+        AE/BVCz6BkwVZfRs+GDivm8xBZTpGiX57b6Q3uoCIDvTcmK5hPifQfDsT+dIL/vX
+        8nxtMZqdeOVMXelhw47+
+        -----END CERTIFICATE-----
+    """.trimIndent()
+
     val AMNEZIA_CONF = """
         [Interface]
         PrivateKey = $PRIVATE_KEY
