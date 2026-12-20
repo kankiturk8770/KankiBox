@@ -3,6 +3,7 @@ package app.kankibox.importer
 import app.kankibox.Samples
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -128,5 +129,44 @@ class LinkGapsTest {
         listOf(null, "tcp", "ws", "grpc", "xhttp", "http", "h2").forEach { assertNull(it, Transports.problem(proxy("vless", it))) }
         listOf(null, "tcp", "ws", "grpc", "xhttp").forEach { assertNull(it, Transports.problem(proxy("trojan", it))) }
         assertNull(Transports.problem(proxy("hysteria2", "kcp")))
+    }
+
+    @Test
+    fun `a TLS link without sni sends its transport's host as v2rayNG does, so a CDN server on an IP connects`() {
+        fun vless(network: String) = buildJsonObject {
+            put("type", "vless"); put("server", "198.51.100.20"); put("port", "443"); put("tls", true); put("network", network)
+        }
+        val base = "vless://${Samples.UUID}@198.51.100.20:443?encryption=none&security=tls&fp=chrome"
+        assertEquals("cdn.example.com", LinkGaps.complete("$base&type=xhttp&host=cdn.example.com&path=%2Fx#X", vless("xhttp")).str("servername"))
+        assertEquals("cdn.example.com", LinkGaps.complete("$base&type=ws&host=cdn.example.com&path=%2F#W", vless("ws")).str("servername"))
+        assertEquals("grpc.example.com", LinkGaps.complete("$base&type=grpc&serviceName=s&authority=grpc.example.com#G", vless("grpc")).str("servername"))
+        assertEquals("a.example.com", LinkGaps.complete("$base&type=h2&host=a.example.com%2Cb.example.com#H", vless("h2")).str("servername"))
+        assertEquals(
+            "edge.example.com",
+            LinkGaps.complete("$base&type=tcp&headerType=http&host=edge.example.com#T", vless("tcp")).str("servername"),
+        )
+        // A link's own sni wins; a host that is an address, or none, leaves the core's own choice.
+        val named = JsonObject(vless("xhttp") + ("servername" to JsonPrimitive("sni.example.com")))
+        assertEquals(named, LinkGaps.complete("$base&sni=sni.example.com&type=xhttp&host=cdn.example.com#X", named))
+        assertEquals(vless("ws"), LinkGaps.complete("$base&type=ws&host=192.0.2.9#W", vless("ws")))
+        assertEquals(vless("ws"), LinkGaps.complete("$base&type=ws#W", vless("ws")))
+        // Plain text has no hello to name.
+        val plain = JsonObject(vless("ws") - "tls")
+        assertEquals(plain, LinkGaps.complete("$base&type=ws&host=cdn.example.com#W".replace("security=tls", "security=none"), plain))
+
+        val trojan = json("""{"type":"trojan","server":"198.51.100.21","port":"443","password":"p","network":"ws","ws-opts":{"path":"/t"}}""")
+        val completed = LinkGaps.complete("trojan://p@198.51.100.21:443?security=tls&type=ws&host=cdn.example.com&path=%2Ft#T", trojan)
+        assertEquals("cdn.example.com", completed.str("sni"))
+
+        val vmessGrpc = vmess("""{"v":"2","ps":"V","add":"198.51.100.22","port":"443","id":"${Samples.UUID}","net":"grpc","host":"grpc.example.com","path":"s","tls":"tls"}""")
+        val vmessProxy = json("""{"type":"vmess","server":"198.51.100.22","port":"443","tls":true,"network":"grpc"}""")
+        assertEquals("grpc.example.com", LinkGaps.complete(vmessGrpc, vmessProxy).str("servername"))
+    }
+
+    @Test
+    fun `allow_insecure is read like allowInsecure, as v2rayNG reads it`() {
+        val decoded = buildJsonObject { put("type", "vless"); put("server", "192.0.2.40"); put("port", "443"); put("tls", true) }
+        val link = Samples.VLESS_INSECURE_LINK.replace("allowInsecure=1", "allow_insecure=1")
+        assertTrue(LinkGaps.complete(link, decoded)["skip-cert-verify"]!!.jsonPrimitive.boolean)
     }
 }

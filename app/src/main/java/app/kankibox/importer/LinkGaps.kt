@@ -22,10 +22,11 @@ object LinkGaps {
     /** Xray's later names for transports the core reads by their first name. */
     private val RENAMED_NETWORKS = mapOf("splithttp" to "xhttp", "raw" to "tcp")
     private val QUERY_SCHEMES = setOf("vless", "vmess", "trojan")
-    private val INSECURE_KEYS = listOf("allowinsecure", "insecure")
+    private val INSECURE_KEYS = listOf("allowinsecure", "insecure", "allow_insecure")
     private val INSECURE_JSON_KEYS = listOf("allowInsecure", "insecure")
     private val TRUE = setOf("1", "true")
     private val XHTTP_MODES = setOf("auto", "packet-up", "stream-up", "stream-one")
+    private val DOMAIN = Regex("^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 
     /**
      * [line] as the core can read it:
@@ -55,6 +56,10 @@ object LinkGaps {
             out["skip-cert-verify"] = JsonPrimitive(true)
         }
         if (trojan) completeTrojan(query, out)
+        if (trojan || out.bool("tls") == true) {
+            val network = query["type"]?.lowercase().orEmpty().ifEmpty { "tcp" }
+            withServerName(out, transportHost(network, query["host"], query["authority"], query["headertype"]))
+        }
         return JsonObject(out)
     }
 
@@ -94,6 +99,11 @@ object LinkGaps {
                 out["skip-cert-verify"] = JsonPrimitive(true)
             }
         }
+        if (out.bool("tls") == true) {
+            // A VMess JSON link keeps a gRPC authority in `host`, as v2rayN writes it.
+            val network = json.text("net")?.lowercase().orEmpty().ifEmpty { "tcp" }
+            withServerName(out, transportHost(network, json.text("host"), json.text("host"), json.text("type")))
+        }
         if (out.text("network") == "xhttp" && out["xhttp-opts"] == null) {
             // v2rayN writes the XHTTP mode where other transports keep their header type.
             val mode = json.text("mode") ?: json.text("type")?.takeIf { it in XHTTP_MODES }
@@ -101,6 +111,27 @@ object LinkGaps {
         }
         return JsonObject(out)
     }
+
+    /**
+     * The name v2rayNG sends in the TLS hello of a link that gives no `sni`
+     * (`CoreOutboundBuilder.populateTlsSettings`): the transport's host when it is a domain. A CDN
+     * server is often an IP with the real name only in the Host; the core would fall back to the
+     * address there for XHTTP, gRPC, H2 and every Trojan transport, and the CDN refuses a hello
+     * without the name.
+     */
+    private fun withServerName(out: MutableMap<String, JsonElement>, host: String?) {
+        val key = if (out.text("type")?.lowercase() == "trojan") "sni" else "servername"
+        if (out.text(key).isNullOrEmpty() && host != null && DOMAIN.matches(host)) out[key] = JsonPrimitive(host)
+    }
+
+    /** The host each transport names its server by, as v2rayNG reads it; none for mKCP and QUIC. */
+    private fun transportHost(network: String, host: String?, authority: String?, headerType: String?): String? = when (network) {
+        "ws", "httpupgrade", "xhttp", "splithttp" -> host
+        "tcp", "raw" -> if (headerType?.lowercase() == "http") host?.substringBefore(',') else host
+        "h2", "http" -> host?.substringBefore(',')
+        "grpc" -> authority
+        else -> null
+    }?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun xhttpOpts(path: String?, host: String?, mode: String?): JsonObject? {
         val opts = buildMap<String, JsonElement> {

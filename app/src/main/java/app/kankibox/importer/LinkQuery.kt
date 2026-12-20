@@ -9,7 +9,7 @@ internal object LinkQuery {
 
     /**
      * Keys in lower case, values percent-decoded with a literal '+' kept (keys and passwords are
-     * base64). The first value of a repeated key wins, as in v2rayNG and the core. A value that is
+     * base64). The first value of a repeated key wins, as the core reads links. A value that is
      * not valid percent-encoding is an [ImportException] naming [what].
      */
     fun parse(raw: String?, what: String): Map<String, String> = read(raw) { decode(it, what) }
