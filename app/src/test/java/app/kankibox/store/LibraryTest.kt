@@ -128,6 +128,23 @@ class LibraryTest {
     }
 
     @Test
+    fun `a first subscription selects its first server, as adding servers by hand does`() = runBlocking {
+        val library = Library(store())
+        val sub = library.addSubscription("S", "https://example.com/s")
+        library.refreshed(sub.id, FetchedSubscription("", null, null, null), listOf(Imported(proxy("S1")), Imported(proxy("S2"))))
+        val state = library.state.value
+        assertEquals(state.nodes.first().id, state.settings.selectedNodeId)
+    }
+
+    @Test
+    fun `a saved state with servers but no selection selects the first on load`() = runBlocking {
+        val file = File(temp.root, "state.bin")
+        val saved = AppState(nodes = listOf(Node("a", "A", proxy("A")), Node("b", "B", proxy("B"))))
+        file.writeBytes(sealer.seal(app.kankibox.core.CoreJson.encodeToString(AppState.serializer(), saved).toByteArray()))
+        assertEquals("a", store(file).also { it.ensureLoaded() }.state.value.settings.selectedNodeId)
+    }
+
+    @Test
     fun `selecting an id that does not exist changes nothing`() = runBlocking {
         val library = Library(store())
         val node = library.addNodes(listOf(Imported(proxy("A")))).single()

@@ -13,6 +13,7 @@ import app.kankibox.model.Settings
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -120,9 +121,40 @@ class RuntimeProfileTest {
     @Test
     fun `an empty server list still builds a profile that routes direct`() {
         val profile = RuntimeProfile.build(Settings(), emptyList(), GeoFiles(false, false))
-        val group = profile.json["proxy-groups"]!!.jsonArray.single().jsonObject
-        assertEquals(listOf("DIRECT"), group["proxies"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("DIRECT"), members(profile, "PROXY"))
         assertFalse(profile.selection(Settings()).isNotEmpty())
         write("empty", profile)
     }
+
+    @Test
+    fun `global mode goes through PROXY, never the core's own GLOBAL that starts on DIRECT`() {
+        val settings = Settings(routing = RoutingMode.GLOBAL, selectedNodeId = "awg")
+        val profile = RuntimeProfile.build(settings, nodes, GeoFiles(false, false))
+        assertEquals(listOf("PROXY"), members(profile, "GLOBAL"))
+        val dns = profile.json["dns"]!!.jsonObject
+        // Remote DNS is reached through the tunnel as well, not dialed directly where DoH is blocked.
+        assertTrue(dns["respect-rules"]!!.jsonPrimitive.boolean)
+        assertEquals(settings.remoteDns, dns["nameserver"]!!.jsonArray.map { it.jsonPrimitive.content })
+        write("global", profile)
+    }
+
+    @Test
+    fun `direct mode resolves with the direct servers`() {
+        val settings = Settings(routing = RoutingMode.DIRECT)
+        val dns = RuntimeProfile.build(settings, nodes, GeoFiles(false, false)).json["dns"]!!.jsonObject
+        assertFalse(dns["respect-rules"]!!.jsonPrimitive.boolean)
+        assertEquals(settings.directDns, dns["nameserver"]!!.jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test
+    fun `with nothing selected the core runs the first server, as the app shows it`() {
+        val profile = RuntimeProfile.build(Settings(), nodes, GeoFiles(false, false))
+        assertEquals(mapOf("PROXY" to "Sweden"), profile.selection(Settings()))
+        assertEquals(mapOf("PROXY" to "Sweden"), profile.selection(Settings(selectedNodeId = "deleted")))
+        assertEquals("Turkey", profile.target("awg", auto = false))
+        assertEquals("AUTO", profile.target(null, auto = true))
+    }
+
+    private fun members(profile: RuntimeProfile, group: String) = profile.json["proxy-groups"]!!.jsonArray.map { it.jsonObject }
+        .single { it["name"]!!.jsonPrimitive.content == group }["proxies"]!!.jsonArray.map { it.jsonPrimitive.content }
 }

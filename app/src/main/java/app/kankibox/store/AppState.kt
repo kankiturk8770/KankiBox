@@ -29,3 +29,10 @@ fun AppState.withUniqueNodeIds(newId: () -> String = { UUID.randomUUID().toStrin
     seen.clear()
     return copy(nodes = nodes.map { node -> if (seen.add(node.id)) node else node.copy(id = newId()).also { seen.add(it.id) } })
 }
+
+/** A selection that names a server in [nodes]: the same one while it is there, else the first. */
+fun Settings.withValidSelection(nodes: List<Node>): Settings =
+    if (nodes.any { it.id == selectedNodeId }) this else copy(selectedNodeId = nodes.firstOrNull()?.id)
+
+/** What a saved state needs before use: ids of their own and a selection that names a server. */
+fun AppState.repaired(): AppState = withUniqueNodeIds().let { it.copy(settings = it.settings.withValidSelection(it.nodes)) }

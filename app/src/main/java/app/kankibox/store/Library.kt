@@ -20,8 +20,8 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
         val time = now()
         val added = imported.map { Node(newId(), it.proxy.text("name").orEmpty(), it.proxy, group, time, it.link) }
         store.update { state ->
-            val keep = if (state.settings.selectedNodeId == null && added.isNotEmpty()) state.settings.copy(selectedNodeId = added.first().id) else state.settings
-            state.copy(nodes = state.nodes + added, settings = keep)
+            val nodes = state.nodes + added
+            state.copy(nodes = nodes, settings = state.settings.withValidSelection(nodes))
         }
         return added
     }
@@ -107,9 +107,6 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
     suspend fun refreshFailed(id: String, message: String) {
         store.update { state -> state.copy(subscriptions = state.subscriptions.map { if (it.id == id) it.copy(lastError = message) else it }) }
     }
-
-    private fun Settings.withValidSelection(nodes: List<Node>): Settings =
-        if (selectedNodeId == null || nodes.any { it.id == selectedNodeId }) this else copy(selectedNodeId = nodes.firstOrNull()?.id)
 
     private fun identity(node: Node) = identity(node.proxy, node.name)
 

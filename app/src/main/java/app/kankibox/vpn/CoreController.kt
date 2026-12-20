@@ -32,7 +32,7 @@ class CoreController(private val core: CoreApi, private val home: File) {
     /** Switches the main group to [nodeId] in the running core, without touching connections to others. */
     suspend fun select(nodeId: String?, auto: Boolean) {
         val profile = current ?: return
-        val target = if (auto && profile.nameOf.size > 1) RuntimeProfile.AUTO else nodeId?.let(profile.nameOf::get) ?: return
+        val target = profile.target(nodeId, auto) ?: return
         core.select(RuntimeProfile.PROXY, target)
     }
 

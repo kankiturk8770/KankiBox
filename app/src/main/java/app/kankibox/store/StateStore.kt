@@ -68,11 +68,12 @@ class StateStore(private val file: File, private val sealer: Sealer, private val
         } catch (error: IllegalArgumentException) {
             return setAside("is damaged", error)
         }
-        // Older versions could give two servers of one subscription the same id; the profile the
-        // core runs then names a proxy twice and is refused. Repaired once, and saved.
-        val repaired = saved.withUniqueNodeIds()
+        // Older versions could give two servers of one subscription the same id (the profile the
+        // core runs then names a proxy twice and is refused) and left a subscription's servers
+        // unselected. Repaired once, and saved.
+        val repaired = saved.repaired()
         if (repaired != saved) {
-            Log.w(TAG, "store: gave new ids to ${saved.nodes.size - saved.nodes.distinctBy { it.id }.size} servers that shared one")
+            Log.w(TAG, "store: repaired saved state (${saved.nodes.size - saved.nodes.distinctBy { it.id }.size} shared ids)")
             write(repaired)
         }
         return repaired

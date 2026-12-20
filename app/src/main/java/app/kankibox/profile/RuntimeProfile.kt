@@ -23,21 +23,24 @@ data class GeoFiles(val geoip: Boolean, val geosite: Boolean)
  * The profile the core runs, built from the user's [Settings] and nodes. [nameOf] maps a node id
  * to its proxy name in the profile, which is unique even when two nodes share a display name.
  */
-class RuntimeProfile private constructor(val json: JsonObject, val nameOf: Map<String, String>) {
-    /** The `proxy.select` choice for the main group: the chosen node, or [AUTO] when asked. */
-    fun selection(settings: Settings): Map<String, String> {
-        val chosen = settings.selectedNodeId?.let(nameOf::get)
-        val target = when {
-            settings.autoSelect && nameOf.size > 1 -> AUTO
-            chosen != null -> chosen
-            else -> return emptyMap()
-        }
-        return mapOf(PROXY to target)
+class RuntimeProfile private constructor(val json: JsonObject, val nameOf: Map<String, String>, private val firstName: String?) {
+    /**
+     * The `proxy.select` choice for the main group: [AUTO] when asked, else the chosen node, else
+     * the first one, so what runs is always the server the app shows.
+     */
+    fun selection(settings: Settings): Map<String, String> =
+        target(settings.selectedNodeId, settings.autoSelect)?.let { mapOf(PROXY to it) }.orEmpty()
+
+    /** What [PROXY] picks for [nodeId] and [auto]; null only when there are no servers. */
+    fun target(nodeId: String?, auto: Boolean): String? = when {
+        auto && nameOf.size > 1 -> AUTO
+        else -> nodeId?.let(nameOf::get) ?: firstName
     }
 
     companion object {
         const val PROXY = "PROXY"
         const val AUTO = "AUTO"
+        const val GLOBAL = "GLOBAL"
         const val AUTO_INTERVAL_S = 300
         const val AUTO_TOLERANCE_MS = 50
 
@@ -70,11 +73,11 @@ class RuntimeProfile private constructor(val json: JsonObject, val nameOf: Map<S
                 put("proxy-groups", groups(proxyNames, settings))
                 putJsonArray("rules") { addStrings(rules(settings, geo)) }
             }
-            return RuntimeProfile(json, names)
+            return RuntimeProfile(json, names, proxyNames.firstOrNull())
         }
 
         private fun uniqueNames(nodes: List<Node>): Map<String, String> {
-            val taken = mutableSetOf(PROXY, AUTO, "DIRECT", "REJECT", "GLOBAL")
+            val taken = mutableSetOf(PROXY, AUTO, GLOBAL, "DIRECT", "REJECT")
             return nodes.associate { node ->
                 val base = node.name.ifBlank { node.type }
                 var name = base
@@ -102,9 +105,12 @@ class RuntimeProfile private constructor(val json: JsonObject, val nameOf: Map<S
             put("ipv6", settings.ipv6)
             put("enhanced-mode", if (settings.dnsMode == DnsMode.FAKE_IP) "fake-ip" else "redir-host")
             if (settings.dnsMode == DnsMode.FAKE_IP) putJsonArray("fake-ip-filter") { addStrings(FAKE_IP_FILTER) }
-            put("respect-rules", settings.routing == RoutingMode.RULE)
+            // Through the tunnel the remote resolvers are reached the way traffic is (rules, or the
+            // GLOBAL group); with nothing proxied they would be dialed directly, where DoH is often
+            // blocked, so DIRECT mode resolves with the direct servers.
+            put("respect-rules", settings.routing != RoutingMode.DIRECT)
             putJsonArray("default-nameserver") { addStrings(direct.filter(::isPlainIp).ifEmpty { listOf("1.1.1.1") }) }
-            putJsonArray("nameserver") { addStrings(settings.remoteDns) }
+            putJsonArray("nameserver") { addStrings(if (settings.routing == RoutingMode.DIRECT) direct else settings.remoteDns) }
             putJsonArray("proxy-server-nameserver") { addStrings(direct) }
             putJsonArray("direct-nameserver") { addStrings(direct) }
             if (settings.iranDirect) putJsonObject("nameserver-policy") { put("+.ir", JsonArray(direct.map(::JsonPrimitive))) }
@@ -120,6 +126,13 @@ class RuntimeProfile private constructor(val json: JsonObject, val nameOf: Map<S
                     addStrings(names)
                     if (names.isEmpty()) add("DIRECT")
                 }
+            })
+            // Global mode routes through the group named GLOBAL. The core's own one starts on
+            // DIRECT, which would send everything outside the tunnel; this one only holds PROXY.
+            add(buildJsonObject {
+                put("name", GLOBAL)
+                put("type", "select")
+                putJsonArray("proxies") { add(PROXY) }
             })
             if (auto) {
                 add(buildJsonObject {
