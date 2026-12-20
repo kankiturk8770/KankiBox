@@ -80,5 +80,17 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+      # The release build as users get it (R8, shrunk resources, release lint), signed with the debug key.
+      - name: Build release for testing
+        env:
+          KB_RELEASE_TEST_SIGNING: debug
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Upload release test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kankibox-release-test-${{ github.sha }}
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: Validate generated profiles with the core
         run: ./scripts/check-profiles.sh
