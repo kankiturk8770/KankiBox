@@ -87,7 +87,7 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
         emitAll(rpc.stream(method, params, session = readySession()))
     }
 
-    /** Applies the profile at [path] (inside the home directory), selecting [selection]. */
+    /** Applies the profile at the absolute [path] (a file in the home directory), selecting [selection]. */
     suspend fun applyConfig(path: String, selection: Map<String, String>, testUrl: String, delayTimeoutMs: Long): List<ConfigWarning> {
         val result = call(
             "config.apply",
@@ -142,7 +142,7 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
         }
     }
 
-    /** Reads every proxy of a subscription body (Clash YAML, base64 or plain links) saved at [path]. */
+    /** Reads every proxy of a subscription body (Clash YAML, base64 or plain links) saved at the absolute [path]. */
     suspend fun convertSubscription(path: String): List<JsonObject> {
         val result = call("convert.subscription", buildJsonObject { putJsonObject("profile") { put("path", path) } })
         return result.jsonObject["proxies"]?.jsonArray.orEmpty().mapNotNull { it as? JsonObject }

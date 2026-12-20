@@ -22,9 +22,11 @@ class CoreController(private val core: CoreApi, private val home: File) {
     /** Builds the profile from [state], writes it and hands it to the core, live: no reconnect. */
     suspend fun apply(state: AppState): RuntimeProfile = lock.withLock {
         val profile = RuntimeProfile.build(state.settings, state.nodes, geoFiles())
-        File(home, PROFILE).writeAtomically(profile.json.toString().toByteArray())
+        val file = File(home, PROFILE)
+        file.writeAtomically(profile.json.toString().toByteArray())
         val settings = state.settings
-        core.applyConfig(PROFILE, profile.selection(settings), settings.testUrl, settings.delayTimeoutMs.toLong())
+        // The core opens the path as given, from the app process's working directory (`/`): absolute only.
+        core.applyConfig(file.absolutePath, profile.selection(settings), settings.testUrl, settings.delayTimeoutMs.toLong())
         current = profile
         profile
     }

@@ -59,8 +59,10 @@ class ImporterTest {
                     }),
                 )
                 "convert.subscription" -> {
-                    val path = params!!["profile"]!!.jsonObject["path"]!!.jsonPrimitive.content
-                    onProfile(File(home, path))
+                    // As Concord does for a caller's file: opened as given, so a relative path would miss.
+                    val file = File(params!!["profile"]!!.jsonObject["path"]!!.jsonPrimitive.content)
+                    assertTrue("core paths must be absolute: $file", file.isAbsolute)
+                    onProfile(file)
                     listOf(FakeCore.result(id, buildJsonObject {
                         put("proxies", buildJsonArray { add(buildJsonObject { put("name", "Y"); put("type", "trojan"); put("server", "203.0.113.7"); put("port", 443) }) })
                     }))
