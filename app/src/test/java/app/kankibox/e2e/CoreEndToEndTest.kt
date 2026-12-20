@@ -83,7 +83,16 @@ class CoreEndToEndTest {
                     controller.select(node.id, auto = false)
                     val body = core.probeOutboundIp(RuntimeProfile.PROXY, listOf(target), 8000).getOrThrow()
                     assertEquals("${node.name} exit", expected, MainViewModel.parseTrace(body))
+                    // The home screen's connection test: a delay test of the main group reaches its pick.
+                    val check = core.delayTest(RuntimeProfile.PROXY, target, 8000)
+                    assertTrue("${node.name} connection test: ${check.value}", check.value > 0)
                 }
+
+                // Sharing a server imported without a link: the core writes one that decodes back to it.
+                val links = core.encodeLinks(nodes.map { it.proxy })
+                assertEquals(nodes.size, links.size)
+                val decoded = core.decodeLinks(links.filter(String::isNotBlank))
+                assertTrue("encoded links decode: $links", decoded.isNotEmpty() && decoded.all { it != null })
 
                 val traffic = withTimeout(10_000) { core.watchTraffic().first { it.totalDown > 0 } }
                 assertTrue(traffic.totalDown > 0)

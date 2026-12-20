@@ -1,6 +1,7 @@
 package app.kankibox.ui.screens
 
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -8,6 +9,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,11 +34,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,21 +56,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.kankibox.R
-import app.kankibox.model.RoutingMode
+import app.kankibox.app.Delay
+import app.kankibox.core.Traffic
+import app.kankibox.ui.ConnectionCheck
 import app.kankibox.ui.MainViewModel
 import app.kankibox.ui.components.DelayBadge
 import app.kankibox.ui.components.GlassCard
 import app.kankibox.ui.components.NodeBadges
+import app.kankibox.ui.components.RowDivider
 import app.kankibox.ui.theme.Kanki
 import app.kankibox.ui.theme.Mono
+import app.kankibox.util.countryName
 import app.kankibox.util.formatBytes
 import app.kankibox.util.formatDuration
 import app.kankibox.util.formatSpeed
@@ -77,10 +90,11 @@ fun HomeScreen(model: MainViewModel, onConnect: () -> Unit, onServers: () -> Uni
     val vpn by model.vpn.collectAsState()
     val traffic by model.traffic.collectAsState()
     val delays by model.delays.collectAsState()
-    val exit by model.exit.collectAsState()
-    val busy by model.busy.collectAsState()
+    val check by model.check.collectAsState()
     val settings = app.settings
+    val auto = settings.autoSelect && app.nodes.size > 1
     val node = app.nodes.firstOrNull { it.id == settings.selectedNodeId }
+    val connected = vpn is VpnState.Connected
 
     Column(
         Modifier
@@ -92,11 +106,10 @@ fun HomeScreen(model: MainViewModel, onConnect: () -> Unit, onServers: () -> Uni
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("KankiBox", style = MaterialTheme.typography.headlineMedium, color = Kanki.Text)
-            Spacer(Modifier.weight(1f))
-            Text(statusText(vpn), style = MaterialTheme.typography.labelLarge, color = statusColor(vpn))
+            Text(stringResource(R.string.app_name), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, color = Kanki.Text)
+            StatusPill(vpn)
         }
-        Spacer(Modifier.height(36.dp))
+        Spacer(Modifier.height(32.dp))
         ConnectButton(vpn) {
             when (vpn) {
                 is VpnState.Connected -> model.disconnect()
@@ -104,89 +117,72 @@ fun HomeScreen(model: MainViewModel, onConnect: () -> Unit, onServers: () -> Uni
                 VpnState.Connecting, VpnState.Disconnecting -> Unit
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
         Uptime(vpn)
         (vpn as? VpnState.Failed)?.let {
-            Text(it.message, Modifier.padding(top = 8.dp), color = Kanki.Red, style = MaterialTheme.typography.bodyMedium)
+            Text(it.message, Modifier.padding(top = 4.dp), color = Kanki.Red, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
         }
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
 
-        GlassCard(Modifier.fillMaxWidth(), onClick = onServers) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        GlassCard(Modifier.fillMaxWidth(), padding = 0.dp, onClick = onServers) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.home_server), style = MaterialTheme.typography.labelSmall, color = Kanki.TextFaint)
                     Text(
-                        if (settings.autoSelect && app.nodes.size > 1) stringResource(R.string.auto_select) else node?.name ?: stringResource(R.string.home_no_server),
+                        when {
+                            auto -> stringResource(R.string.auto_select)
+                            node != null -> node.name
+                            else -> stringResource(R.string.home_no_server)
+                        },
                         style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (node == null && !auto) Kanki.TextDim else Kanki.Text,
                     )
-                    if (node != null && !settings.autoSelect) {
+                    if (node != null && !auto) {
                         Spacer(Modifier.height(8.dp))
                         NodeBadges(node)
                     }
                 }
-                if (node != null) DelayBadge(delays[node.id])
-                Icon(Icons.Rounded.ChevronRight, null, tint = Kanki.TextFaint)
+                if (node != null && !auto) DelayBadge(delays[node.id])
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Kanki.TextFaint)
             }
             if (app.nodes.size > 1) {
-                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.auto_select_hint), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Kanki.TextDim)
+                RowDivider()
+                Row(
+                    Modifier.fillMaxWidth().clickable { model.setAutoSelect(!settings.autoSelect) }.padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.auto_select_hint), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Kanki.TextDim)
                     Switch(settings.autoSelect, model::setAutoSelect)
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat(Modifier.weight(1f), Icons.Rounded.ArrowUpward, Kanki.Violet, stringResource(R.string.upload), traffic?.let { formatSpeed(it.up) } ?: "—", traffic?.let { formatBytes(it.totalUp) })
-            Stat(Modifier.weight(1f), Icons.Rounded.ArrowDownward, Kanki.Cyan, stringResource(R.string.download), traffic?.let { formatSpeed(it.down) } ?: "—", traffic?.let { formatBytes(it.totalDown) })
-        }
-        Spacer(Modifier.height(12.dp))
-
-        GlassCard(Modifier.fillMaxWidth(), onClick = if (vpn is VpnState.Connected) model::probeExit else null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Public, null, tint = Kanki.Green)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.exit_ip), style = MaterialTheme.typography.labelSmall, color = Kanki.TextFaint)
-                    Text(
-                        exit?.let { "${it.ip}  ${flag(it.country)} ${it.country}" }
-                            ?: stringResource(if (vpn is VpnState.Connected) R.string.exit_tap else R.string.exit_offline),
-                        style = MaterialTheme.typography.bodyLarge.merge(Mono),
-                    )
-                }
-                if ("exit" in busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-
-        GlassCard(Modifier.fillMaxWidth(), padding = 6.dp) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                RoutingMode.entries.forEach { mode ->
-                    val active = settings.routing == mode
-                    Text(
-                        stringResource(mode.label),
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (active) Kanki.GlassStrong else Color.Transparent)
-                            .clickable { model.updateSettings { it.copy(routing = mode) } }
-                            .padding(vertical = 10.dp),
-                        color = if (active) Kanki.Cyan else Kanki.TextDim,
-                        style = MaterialTheme.typography.labelLarge,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    )
-                }
+        AnimatedVisibility(connected, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            Column {
+                Spacer(Modifier.height(12.dp))
+                ConnectionCard(check, model::checkConnection)
+                Spacer(Modifier.height(12.dp))
+                TrafficRow(traffic)
             }
         }
     }
 }
 
-val RoutingMode.label: Int
-    get() = when (this) {
-        RoutingMode.RULE -> R.string.routing_rule
-        RoutingMode.GLOBAL -> R.string.routing_global
-        RoutingMode.DIRECT -> R.string.routing_direct
+/** A dot and a word: where the connection is. */
+@Composable
+private fun StatusPill(vpn: VpnState) {
+    val color by animateColorAsState(statusColor(vpn), label = "status")
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(8.dp))
+        Text(statusText(vpn), style = MaterialTheme.typography.labelLarge, color = color)
     }
+}
 
 @Composable
 private fun statusText(vpn: VpnState): String = stringResource(
@@ -203,7 +199,7 @@ private fun statusColor(vpn: VpnState): Color = when (vpn) {
     is VpnState.Connected -> Kanki.Green
     is VpnState.Failed -> Kanki.Red
     VpnState.Idle -> Kanki.TextDim
-    else -> Kanki.Amber
+    VpnState.Connecting, VpnState.Disconnecting -> Kanki.Amber
 }
 
 /** The big power button: a glowing ring that spins while connecting and turns green when up. */
@@ -221,14 +217,13 @@ private fun ConnectButton(vpn: VpnState, onClick: () -> Unit) {
             drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = if (connected || busy) pulse * 0.45f else 0.12f), Color.Transparent)), radius = size.minDimension / 2)
             val stroke = 5.dp.toPx()
             val inset = stroke * 3
-            val ring = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2)
             drawArc(
                 brush = if (connected) Kanki.Live else Kanki.Accent,
                 startAngle = if (busy) angle else -90f,
                 sweepAngle = if (busy) 110f else 360f,
                 useCenter = false,
                 topLeft = Offset(inset, inset),
-                size = ring,
+                size = Size(size.width - inset * 2, size.height - inset * 2),
                 style = Stroke(stroke, cap = StrokeCap.Round),
                 alpha = if (connected || busy) 1f else 0.45f,
             )
@@ -260,17 +255,61 @@ private fun Uptime(vpn: VpnState) {
     Text(formatDuration(now - since), style = MaterialTheme.typography.titleLarge.merge(Mono), color = Kanki.Text)
 }
 
+/** v2rayNG's "tap to check": the delay through the running connection, and where it comes out. */
 @Composable
-private fun Stat(modifier: Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, label: String, value: String, total: String?) {
-    GlassCard(modifier) {
+private fun ConnectionCard(check: ConnectionCheck?, onCheck: () -> Unit) {
+    val running = check == ConnectionCheck.Running
+    GlassCard(Modifier.fillMaxWidth(), onClick = if (running) null else onCheck) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(16.dp), tint = color)
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, color = Kanki.TextFaint)
+            Icon(Icons.Rounded.Public, null, tint = if (check is ConnectionCheck.Failed) Kanki.Red else Kanki.Green)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                when (check) {
+                    null -> Text(stringResource(R.string.check_tap), style = MaterialTheme.typography.bodyLarge)
+                    ConnectionCheck.Running -> Text(stringResource(R.string.check_running), style = MaterialTheme.typography.bodyLarge, color = Kanki.TextDim)
+                    is ConnectionCheck.Failed -> Text(
+                        stringResource(if (check.timeout) R.string.check_timeout else R.string.check_failed),
+                        style = MaterialTheme.typography.bodyLarge, color = Kanki.Red,
+                    )
+                    is ConnectionCheck.Passed -> {
+                        val exit = check.exit
+                        if (exit == null) {
+                            Text(stringResource(R.string.check_passed), style = MaterialTheme.typography.bodyLarge)
+                        } else {
+                            Text("${flag(exit.country)} ${countryName(exit.country)}".trim(), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(exit.ip, style = MaterialTheme.typography.bodySmall.merge(Mono), color = Kanki.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            when (check) {
+                ConnectionCheck.Running -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                is ConnectionCheck.Passed -> DelayBadge(Delay.Ms(check.delayMs))
+                else -> Icon(Icons.Rounded.Refresh, stringResource(R.string.check_tap), tint = Kanki.TextFaint)
+            }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(value, style = MaterialTheme.typography.titleMedium.merge(Mono))
-        if (total != null) Text(total, style = MaterialTheme.typography.bodySmall.merge(Mono), color = Kanki.TextDim)
+    }
+}
+
+@Composable
+private fun TrafficRow(traffic: Traffic?) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Stat(Modifier.weight(1f), Icons.Rounded.ArrowUpward, Kanki.Violet, stringResource(R.string.upload), traffic?.up, traffic?.totalUp)
+        Stat(Modifier.weight(1f), Icons.Rounded.ArrowDownward, Kanki.Cyan, stringResource(R.string.download), traffic?.down, traffic?.totalDown)
+    }
+}
+
+@Composable
+private fun Stat(modifier: Modifier, icon: ImageVector, color: Color, label: String, speed: Long?, total: Long?) {
+    GlassCard(modifier, padding = 14.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, label, Modifier.size(18.dp), tint = color)
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(speed?.let(::formatSpeed) ?: "—", style = MaterialTheme.typography.titleSmall.merge(Mono), maxLines = 1)
+                Text(total?.let(::formatBytes) ?: "—", style = MaterialTheme.typography.bodySmall.merge(Mono), color = Kanki.TextDim, maxLines = 1)
+            }
+        }
     }
 }
 

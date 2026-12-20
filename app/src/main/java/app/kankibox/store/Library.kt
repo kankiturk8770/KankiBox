@@ -37,6 +37,23 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
         }
     }
 
+    /**
+     * Removes servers that are the same server under another name (v2rayNG's "remove duplicates").
+     * The first of each set stays, or the selected one when it is among them. Returns how many went.
+     */
+    suspend fun deleteDuplicates(): Int {
+        var removed = 0
+        store.update { state ->
+            val selected = state.settings.selectedNodeId
+            val keep = state.nodes.groupBy { it.proxy - "name" }.values
+                .mapTo(HashSet()) { same -> (same.firstOrNull { it.id == selected } ?: same.first()).id }
+            val nodes = state.nodes.filter { it.id in keep }
+            removed = state.nodes.size - nodes.size
+            state.copy(nodes = nodes, settings = state.settings.withValidSelection(nodes))
+        }
+        return removed
+    }
+
     suspend fun select(id: String) {
         store.update { state ->
             if (state.nodes.none { it.id == id }) state else state.copy(settings = state.settings.copy(selectedNodeId = id, autoSelect = false))

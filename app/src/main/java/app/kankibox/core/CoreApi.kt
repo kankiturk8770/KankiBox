@@ -34,8 +34,13 @@ data class EngineStatus(val state: String, val kind: String? = null)
 @Serializable
 data class ConfigWarning(val level: String, val code: String? = null, val path: String = "", val message: String)
 
-/** One `delay.run` result: milliseconds when positive, -1 timeout, -2 failure. */
-data class DelayResult(val proxy: String, val value: Int)
+/** One `delay.run` or `delay.test` result: milliseconds when positive, [TIMEOUT] or [FAILED]. */
+data class DelayResult(val proxy: String, val value: Int) {
+    companion object {
+        const val TIMEOUT = -1
+        const val FAILED = -2
+    }
+}
 
 /** The TUN as the VpnService established it. */
 data class TunSpec(val handle: Long, val mtu: Int, val address: List<String>, val dns: List<String>)
@@ -136,6 +141,13 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
         return result.jsonObject["proxies"]?.jsonArray.orEmpty().mapNotNull { it as? JsonObject }
     }
 
+    /** Share links of [proxies], one per proxy in order; empty where the core has no link form for it. */
+    suspend fun encodeLinks(proxies: List<JsonObject>): List<String> {
+        ensureReady()
+        val result = rpc.call("convert.encodeLinks", buildJsonObject { put("proxies", JsonArray(proxies)) })
+        return result.jsonObject["links"]?.jsonArray.orEmpty().map { it.jsonPrimitive.contentOrNull.orEmpty() }
+    }
+
     suspend fun validate(path: String): List<String> {
         ensureReady()
         val result = rpc.call("config.validate", buildJsonObject { putJsonObject("profile") { put("path", path) } })
@@ -168,6 +180,21 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
                 else -> true
             }
         }
+
+    /** One delay test of [proxy]: a server, or a group as traffic reaches it (its current pick). */
+    suspend fun delayTest(proxy: String, url: String, timeoutMs: Long): DelayResult {
+        ensureReady()
+        val result = rpc.call(
+            "delay.test",
+            buildJsonObject {
+                put("proxy", proxy)
+                put("url", url)
+                put("timeout", timeoutMs)
+            },
+            timeoutMs = timeoutMs + RPC_SLACK_MS,
+        ).jsonObject
+        return DelayResult(proxy, result["value"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: DelayResult.FAILED)
+    }
 
     fun watchTraffic(): Flow<Traffic> =
         rpc.stream("traffic.watch", buildJsonObject { put("intervalMs", 1000) })

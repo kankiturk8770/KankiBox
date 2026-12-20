@@ -5,7 +5,6 @@
     <string name="tab_home">خانه</string>
     <string name="tab_servers">سرورها</string>
     <string name="tab_settings">تنظیمات</string>
-    <string name="tab_logs">لاگ‌ها</string>
 
     <string name="state_idle">قطع</string>
     <string name="state_connecting">در حال اتصال…</string>
@@ -13,20 +12,20 @@
     <string name="state_connected_to">وصل · %1$s</string>
     <string name="state_disconnecting">در حال قطع…</string>
     <string name="state_failed">اتصال ناموفق بود</string>
+    <string name="logs">لاگ‌ها</string>
     <string name="action_connect">اتصال</string>
     <string name="action_disconnect">قطع اتصال</string>
 
-    <string name="home_server">سرور</string>
-    <string name="home_no_server">هنوز سروری نیست — یکی اضافه کن</string>
+    <string name="home_no_server">برای شروع یک سرور اضافه کن</string>
     <string name="auto_select">خودکار (سریع‌ترین)</string>
-    <string name="auto_select_hint">همیشه از سریع‌ترین سرور استفاده کن</string>
+    <string name="auto_select_hint">انتخاب خودکار سریع‌ترین سرور</string>
+    <string name="check_tap">تست اتصال</string>
+    <string name="check_running">در حال تست…</string>
+    <string name="check_passed">اینترنت وصل است</string>
+    <string name="check_timeout">در زمان مقرر پاسخی نیامد</string>
+    <string name="check_failed">از این سرور اینترنت نمی‌رسد</string>
     <string name="upload">آپلود</string>
     <string name="download">دانلود</string>
-    <string name="exit_ip">IP خروجی</string>
-    <string name="exit_tap">برای بررسی بزن</string>
-    <string name="exit_offline">برای دیدن IP خروجی وصل شو</string>
-    <string name="exit_unknown">IP خروجی خوانده نشد</string>
-    <string name="exit_failed">بررسی IP خروجی ناموفق بود: %1$s</string>
 
     <string name="routing_mode">حالت مسیریابی</string>
     <string name="routing_rule">هوشمند</string>
@@ -44,27 +43,27 @@
     <string name="add">افزودن سرور</string>
     <string name="test_all">تست همه</string>
     <string name="test">تست پینگ</string>
+    <string name="delay_ms">%1$d ms</string>
+    <string name="delay_timeout">تایم‌اوت</string>
+    <string name="delay_failed">ناموفق</string>
     <string name="share_qr">نمایش کد QR</string>
     <string name="copy_link">کپی لینک</string>
+    <string name="copy_links">کپی لینک‌ها</string>
     <string name="share">اشتراک‌گذاری…</string>
     <string name="rename">تغییر نام</string>
     <string name="delete">حذف</string>
     <string name="delete_confirm">«%1$s» حذف شود؟</string>
     <string name="delete_dead">حذف سرورهای خراب</string>
-    <string name="delete_shown">حذف سرورهای نمایش‌داده‌شده</string>
+    <string name="delete_duplicates">حذف تکراری‌ها</string>
+    <string name="delete_shown">حذف همه نمایش‌داده‌ها</string>
     <string name="empty_title">هنوز سروری نداری</string>
-    <string name="empty_body">لینک بچسبان (vless، vmess، trojan، ss، hysteria2، tuic، wireguard، masque…)، کد QR اسکن کن، فایل ‎.conf‎ باز کن یا ساب اضافه کن.</string>
+    <string name="empty_body">با لینک، کد QR، فایل یا ساب یکی اضافه کن.</string>
 
     <string name="import_clipboard">چسباندن از کلیپ‌بورد</string>
-    <string name="import_clipboard_hint">لینک، ساب، WireGuard/AmneziaWG، JSON ایکس‌ری، YAML کلش</string>
     <string name="import_qr">اسکن کد QR</string>
-    <string name="import_qr_hint">با دوربین</string>
     <string name="import_file">باز کردن فایل</string>
-    <string name="import_file_hint">‎.conf‎، ‎.json‎، ‎.yaml‎ یا فایل متنی لینک‌ها</string>
     <string name="import_subscription">افزودن ساب</string>
-    <string name="import_subscription_hint">لینک https:// که سرورها را می‌دهد و به‌روز می‌کند</string>
-    <string name="import_text">نوشتن یا چسباندن متن</string>
-    <string name="import_text_hint">یک یا چند لینک، یا یک کانفیگ کامل</string>
+    <string name="import_text">وارد کردن دستی</string>
     <string name="import_text_label">لینک‌ها یا کانفیگ</string>
     <string name="import_action">وارد کردن</string>
 
@@ -80,12 +79,9 @@
     <string name="auto_update_hours">به‌روزرسانی خودکار هر … ساعت (۰ = هرگز)</string>
     <string name="delete_subscription_body">سرورهایش هم حذف می‌شوند.</string>
 
-    <string name="section_routing">مسیریابی</string>
     <string name="iran_direct">سایت‌های ایرانی مستقیم</string>
-    <string name="iran_direct_hint">دامنه‌های ‎.ir‎ و IPهای ایران بدون پروکسی</string>
+    <string name="iran_direct_hint">سایت‌های ایرانی بدون VPN باز می‌شوند</string>
     <string name="block_ads">مسدود کردن تبلیغات</string>
-    <string name="block_ads_hint">دامنه‌های تبلیغاتی و ردیاب مسدود می‌شوند</string>
-    <string name="needs_geosite">اول GeoSite را از پایین دانلود کن</string>
     <string name="custom_rules">قوانین دلخواه</string>
     <string name="custom_rules_help">هر خط یک قانون: TYPE,VALUE,TARGET. نوع‌ها: DOMAIN، DOMAIN-SUFFIX، DOMAIN-KEYWORD، DOMAIN-REGEX، GEOSITE، GEOIP، IP-CIDR، IP-CIDR6، IP-ASN، DST-PORT، PROCESS-NAME. مقصدها: PROXY، DIRECT، REJECT. خط‌هایی که با # شروع شوند نادیده گرفته می‌شوند.</string>
     <string name="invalid_rule">قانون نامعتبر: %1$s</string>
@@ -99,10 +95,9 @@
     <string name="invalid_dns">۱ تا ۸ سرور: IP یا آدرس‌های https://، tls://، quic://، udp://</string>
 
     <string name="section_connection">اتصال</string>
+    <string name="section_network">شبکه</string>
     <string name="ipv6">IPv6</string>
-    <string name="ipv6_hint">خاموش: IPv6 همچنان گرفته می‌شود تا نشت نکند</string>
     <string name="sniffing">تشخیص دامنه (Sniffing)</string>
-    <string name="sniffing_hint">نام سایت را از ترافیک می‌خواند تا مسیریابی دقیق باشد</string>
     <string name="mtu">MTU</string>
     <string name="invalid_mtu">بین %1$d و %2$d</string>
     <string name="per_app">پروکسی برای برنامه‌ها</string>
@@ -113,11 +108,11 @@
 
     <string name="section_proxy">پروکسی محلی</string>
     <string name="local_proxy">پروکسی HTTP/SOCKS</string>
-    <string name="local_proxy_hint">روی پورت %1$d هم برای برنامه‌های دیگر</string>
+    <string name="local_proxy_hint">پورت %1$d، برای برنامه‌های دیگر</string>
     <string name="local_proxy_port">پورت پروکسی</string>
     <string name="invalid_port">پورتی بین ۱۰۲۴ و ۶۵۵۳۵</string>
     <string name="allow_lan">اجازه به شبکه محلی</string>
-    <string name="allow_lan_hint">دستگاه‌های دیگر روی وای‌فای تو هم از پروکسی استفاده کنند</string>
+    <string name="allow_lan_hint">دستگاه‌های روی وای‌فای تو هم بتوانند استفاده کنند</string>
 
     <string name="section_testing">تست پینگ</string>
     <string name="test_url">آدرس تست</string>
@@ -134,16 +129,15 @@
     <string name="geo_updated">پایگاه به‌روز شد</string>
 
     <string name="section_app">برنامه</string>
+    <string name="advanced">پیشرفته</string>
+    <string name="section_logs">عیب‌یابی</string>
     <string name="auto_update_subscriptions">به‌روزرسانی خودکار ساب‌ها</string>
     <string name="language">زبان</string>
     <string name="language_system">پیش‌فرض سیستم</string>
     <string name="log_level">سطح لاگ</string>
 
     <string name="section_about">درباره</string>
-    <string name="about_core">هسته Concord نسخه %1$s</string>
-    <string name="source_code">کد منبع</string>
-    <string name="license">مجوز</string>
-    <string name="license_body">GPL-3.0. ساخته‌شده بر پایه هسته Concord.</string>
+    <string name="about_summary">کد منبع · GPL-3.0</string>
 
     <string name="logs_empty">هنوز لاگی نیست. برای دیدن لاگ هسته وصل شو.</string>
     <string name="pause">توقف</string>
@@ -165,6 +159,7 @@
     <string name="error_file">فایل باز نشد.</string>
     <string name="error_link">KankiBox این لینک را نمی‌شناسد.</string>
     <string name="error_save">ذخیره نشد: %1$s</string>
+    <string name="error_no_links">این سرورها لینک اشتراک ندارند</string>
     <plurals name="deleted_dead">
         <item quantity="one">%1$d سرور خراب حذف شد</item>
         <item quantity="other">%1$d سرور خراب حذف شد</item>
@@ -192,5 +187,25 @@
     <plurals name="imported_servers_skipped">
         <item quantity="one">%1$d سرور اضافه شد؛ %2$d خط خوانده نشد</item>
         <item quantity="other">%1$d سرور اضافه شد؛ %2$d خط خوانده نشد</item>
+    </plurals>
+    <plurals name="deleted_duplicates">
+        <item quantity="one">%1$d سرور تکراری حذف شد</item>
+        <item quantity="other">%1$d سرور تکراری حذف شد</item>
+    </plurals>
+    <plurals name="copied_links">
+        <item quantity="one">%1$d لینک کپی شد</item>
+        <item quantity="other">%1$d لینک کپی شد</item>
+    </plurals>
+    <plurals name="confirm_delete_dead">
+        <item quantity="one">%1$d سرور خراب حذف شود؟</item>
+        <item quantity="other">%1$d سرور خراب حذف شود؟</item>
+    </plurals>
+    <plurals name="confirm_delete_shown">
+        <item quantity="one">%1$d سرور حذف شود؟</item>
+        <item quantity="other">%1$d سرور حذف شود؟</item>
+    </plurals>
+    <plurals name="subscriptions_count">
+        <item quantity="one">%1$d ساب</item>
+        <item quantity="other">%1$d ساب</item>
     </plurals>
 </resources>
