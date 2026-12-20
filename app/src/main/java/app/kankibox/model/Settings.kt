@@ -35,6 +35,8 @@ data class Settings(
     val language: Language = Language.SYSTEM,
     val selectedNodeId: String? = null,
     val autoSelect: Boolean = false,
+    /** The core's own options; see [CoreOptions]. */
+    val core: CoreOptions = CoreOptions(),
 ) {
     companion object {
         const val DEFAULT_MTU = 9000

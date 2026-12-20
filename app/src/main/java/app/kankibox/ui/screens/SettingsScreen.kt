@@ -33,8 +33,7 @@ import app.kankibox.ui.UiChoices
 import app.kankibox.ui.components.ChoiceRow
 import app.kankibox.ui.components.EditRow
 import app.kankibox.ui.components.PageScaffold
-import app.kankibox.ui.components.RowDivider
-import app.kankibox.ui.components.SectionHeader
+import app.kankibox.ui.components.ExpandableSection
 import app.kankibox.ui.components.SettingRow
 import app.kankibox.ui.components.SwitchRow
 import app.kankibox.ui.components.ltr
@@ -58,72 +57,69 @@ fun SettingsScreen(model: MainViewModel, ui: UiChoices, open: (Page) -> Unit, on
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp),
         ) {
-            SectionHeader(stringResource(R.string.section_routing))
-            ChoiceRow(stringResource(R.string.routing_mode), RoutingMode.entries, s.routing, { stringResource(it.label) }) { mode -> update { it.copy(routing = mode) } }
-            SwitchRow(stringResource(R.string.iran_direct), stringResource(R.string.iran_direct_hint), s.iranDirect) { on ->
-                update { it.copy(iranDirect = on) }
+            ExpandableSection(stringResource(R.string.section_routing)) {
+                ChoiceRow(stringResource(R.string.routing_mode), RoutingMode.entries, s.routing, { stringResource(it.label) }) { mode -> update { it.copy(routing = mode) } }
+                SwitchRow(stringResource(R.string.iran_direct), stringResource(R.string.iran_direct_hint), s.iranDirect) { on ->
+                    update { it.copy(iranDirect = on) }
+                }
+                SwitchRow(
+                    stringResource(R.string.block_ads),
+                    stringResource(if (geo.geosite) R.string.block_ads_hint else R.string.needs_geosite),
+                    s.blockAds,
+                    enabled = geo.geosite || s.blockAds,
+                ) { on -> update { it.copy(blockAds = on) } }
+                SettingRow(stringResource(R.string.custom_rules), pluralStringResource(R.plurals.custom_rules_count, s.customRules.size, s.customRules.size), onClick = { open(Page.RULES) })
+                SettingRow(stringResource(R.string.per_app), stringResource(perAppLabel(s.perAppMode)), onClick = { open(Page.PER_APP) })
             }
-            SwitchRow(
-                stringResource(R.string.block_ads),
-                stringResource(if (geo.geosite) R.string.block_ads_hint else R.string.needs_geosite),
-                s.blockAds,
-                enabled = geo.geosite || s.blockAds,
-            ) { on -> update { it.copy(blockAds = on) } }
-            SettingRow(stringResource(R.string.custom_rules), pluralStringResource(R.plurals.custom_rules_count, s.customRules.size, s.customRules.size), onClick = { open(Page.RULES) })
-            SettingRow(stringResource(R.string.per_app), stringResource(perAppLabel(s.perAppMode)), onClick = { open(Page.PER_APP) })
-            RowDivider()
-
-            SectionHeader(stringResource(R.string.section_dns))
-            ChoiceRow(stringResource(R.string.dns_mode), DnsMode.entries, s.dnsMode, { stringResource(if (it == DnsMode.FAKE_IP) R.string.dns_fake_ip else R.string.dns_real_ip) }) { mode ->
-                update { it.copy(dnsMode = mode) }
+            ExpandableSection(stringResource(R.string.section_dns)) {
+                ChoiceRow(stringResource(R.string.dns_mode), DnsMode.entries, s.dnsMode, { stringResource(if (it == DnsMode.FAKE_IP) R.string.dns_fake_ip else R.string.dns_real_ip) }) { mode ->
+                    update { it.copy(dnsMode = mode) }
+                }
+                val dnsError = stringResource(R.string.invalid_dns)
+                EditRow(stringResource(R.string.remote_dns), s.remoteDns.joinToString("\n"), ltr(s.remoteDns.joinToString(", ")), multiline = true, validate = { Validation.dns(it, dnsError) }) { text ->
+                    update { it.copy(remoteDns = Validation.dnsList(text)) }
+                }
+                EditRow(stringResource(R.string.direct_dns), s.directDns.joinToString("\n"), ltr(s.directDns.joinToString(", ")), multiline = true, validate = { Validation.dns(it, dnsError) }) { text ->
+                    update { it.copy(directDns = Validation.dnsList(text)) }
+                }
             }
-            val dnsError = stringResource(R.string.invalid_dns)
-            EditRow(stringResource(R.string.remote_dns), s.remoteDns.joinToString("\n"), ltr(s.remoteDns.joinToString(", ")), multiline = true, validate = { Validation.dns(it, dnsError) }) { text ->
-                update { it.copy(remoteDns = Validation.dnsList(text)) }
+            ExpandableSection(stringResource(R.string.section_connection)) {
+                SwitchRow(stringResource(R.string.ipv6), stringResource(R.string.ipv6_hint), s.ipv6) { on -> update { it.copy(ipv6 = on) } }
+                SwitchRow(stringResource(R.string.sniffing), stringResource(R.string.sniffing_hint), s.sniffing) { on -> update { it.copy(sniffing = on) } }
+                val mtuError = stringResource(R.string.invalid_mtu, Settings.MIN_MTU, Settings.MAX_MTU)
+                EditRow(stringResource(R.string.mtu), s.mtu.toString(), number = true, validate = { Validation.mtu(it, mtuError) }) { text ->
+                    update { it.copy(mtu = text.toInt()) }
+                }
             }
-            EditRow(stringResource(R.string.direct_dns), s.directDns.joinToString("\n"), ltr(s.directDns.joinToString(", ")), multiline = true, validate = { Validation.dns(it, dnsError) }) { text ->
-                update { it.copy(directDns = Validation.dnsList(text)) }
+            ExpandableSection(stringResource(R.string.section_proxy)) {
+                SwitchRow(stringResource(R.string.local_proxy), stringResource(R.string.local_proxy_hint, s.localProxyPort), s.localProxy) { on -> update { it.copy(localProxy = on) } }
+                val portError = stringResource(R.string.invalid_port)
+                EditRow(stringResource(R.string.local_proxy_port), s.localProxyPort.toString(), number = true, validate = { Validation.port(it, portError) }) { text ->
+                    update { it.copy(localProxyPort = text.toInt()) }
+                }
+                SwitchRow(stringResource(R.string.allow_lan), stringResource(R.string.allow_lan_hint), s.allowLan, enabled = s.localProxy) { on -> update { it.copy(allowLan = on) } }
             }
-            RowDivider()
-
-            SectionHeader(stringResource(R.string.section_connection))
-            SwitchRow(stringResource(R.string.ipv6), stringResource(R.string.ipv6_hint), s.ipv6) { on -> update { it.copy(ipv6 = on) } }
-            SwitchRow(stringResource(R.string.sniffing), stringResource(R.string.sniffing_hint), s.sniffing) { on -> update { it.copy(sniffing = on) } }
-            val mtuError = stringResource(R.string.invalid_mtu, Settings.MIN_MTU, Settings.MAX_MTU)
-            EditRow(stringResource(R.string.mtu), s.mtu.toString(), number = true, validate = { Validation.mtu(it, mtuError) }) { text ->
-                update { it.copy(mtu = text.toInt()) }
+            ExpandableSection(stringResource(R.string.section_testing)) {
+                val urlError = stringResource(R.string.invalid_url)
+                EditRow(stringResource(R.string.test_url), s.testUrl, ltr(s.testUrl), validate = { Validation.testUrl(it, urlError) }) { text -> update { it.copy(testUrl = text) } }
+                val timeoutError = stringResource(R.string.invalid_timeout)
+                EditRow(
+                    stringResource(R.string.test_timeout), s.delayTimeoutMs.toString(), stringResource(R.string.ms, s.delayTimeoutMs), number = true,
+                    validate = { Validation.timeout(it, timeoutError) },
+                ) { text -> update { it.copy(delayTimeoutMs = text.toInt()) } }
             }
-            RowDivider()
-
-            SectionHeader(stringResource(R.string.section_proxy))
-            SwitchRow(stringResource(R.string.local_proxy), stringResource(R.string.local_proxy_hint, s.localProxyPort), s.localProxy) { on -> update { it.copy(localProxy = on) } }
-            val portError = stringResource(R.string.invalid_port)
-            EditRow(stringResource(R.string.local_proxy_port), s.localProxyPort.toString(), number = true, validate = { Validation.port(it, portError) }) { text ->
-                update { it.copy(localProxyPort = text.toInt()) }
+            ExpandableSection(stringResource(R.string.section_geo)) {
+                GeoRow(stringResource(R.string.geoip), geo.geoip, "geo:MMDB" in busy) { model.updateGeo("MMDB") }
+                GeoRow(stringResource(R.string.geosite), geo.geosite, "geo:GEOSITE" in busy) { model.updateGeo("GEOSITE") }
+                GeoSources(model, s.core)
             }
-            SwitchRow(stringResource(R.string.allow_lan), stringResource(R.string.allow_lan_hint), s.allowLan, enabled = s.localProxy) { on -> update { it.copy(allowLan = on) } }
-            RowDivider()
-
-            SectionHeader(stringResource(R.string.section_testing))
-            val urlError = stringResource(R.string.invalid_url)
-            EditRow(stringResource(R.string.test_url), s.testUrl, ltr(s.testUrl), validate = { Validation.testUrl(it, urlError) }) { text -> update { it.copy(testUrl = text) } }
-            val timeoutError = stringResource(R.string.invalid_timeout)
-            EditRow(
-                stringResource(R.string.test_timeout), s.delayTimeoutMs.toString(), stringResource(R.string.ms, s.delayTimeoutMs), number = true,
-                validate = { Validation.timeout(it, timeoutError) },
-            ) { text -> update { it.copy(delayTimeoutMs = text.toInt()) } }
-            RowDivider()
-
-            SectionHeader(stringResource(R.string.section_geo))
-            GeoRow(stringResource(R.string.geoip), geo.geoip, "geo:MMDB" in busy) { model.updateGeo("MMDB") }
-            GeoRow(stringResource(R.string.geosite), geo.geosite, "geo:GEOSITE" in busy) { model.updateGeo("GEOSITE") }
-            RowDivider()
-
-            SectionHeader(stringResource(R.string.section_app))
-            SwitchRow(stringResource(R.string.auto_update_subscriptions), null, s.autoUpdateSubscriptions) { on -> update { it.copy(autoUpdateSubscriptions = on) } }
-            ChoiceRow(stringResource(R.string.theme), ThemeMode.entries, ui.theme, { stringResource(it.label) }, ui.onTheme)
-            ChoiceRow(stringResource(R.string.language), Language.entries, ui.language, { it.label(context) }, ui.onLanguage)
-            ChoiceRow(stringResource(R.string.log_level), Settings.LOG_LEVELS, s.logLevel, { it }) { level -> update { it.copy(logLevel = level) } }
+            CoreSettings(model, s.core)
+            ExpandableSection(stringResource(R.string.section_app)) {
+                SwitchRow(stringResource(R.string.auto_update_subscriptions), null, s.autoUpdateSubscriptions) { on -> update { it.copy(autoUpdateSubscriptions = on) } }
+                ChoiceRow(stringResource(R.string.theme), ThemeMode.entries, ui.theme, { stringResource(it.label) }, ui.onTheme)
+                ChoiceRow(stringResource(R.string.language), Language.entries, ui.language, { it.label(context) }, ui.onLanguage)
+                ChoiceRow(stringResource(R.string.log_level), Settings.LOG_LEVELS, s.logLevel, { it }) { level -> update { it.copy(logLevel = level) } }
+            }
         }
     }
 }

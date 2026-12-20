@@ -5,6 +5,7 @@ import app.kankibox.core.RpcClient
 import app.kankibox.editor.ProxyForms
 import app.kankibox.importer.ImportResult
 import app.kankibox.importer.Importer
+import app.kankibox.model.CoreOptions
 import app.kankibox.model.Node
 import app.kankibox.model.Settings
 import app.kankibox.model.Subscription
@@ -81,6 +82,11 @@ class CoreEndToEndTest {
 
             val settings = Settings(selectedNodeId = nodes.first().id, testUrl = target!!, delayTimeoutMs = 8000)
             val controller = CoreController(core, home)
+            // Settings are read by the core before they are saved: a value it refuses is named, a good one passes.
+            assertEquals(emptyList<String>(), controller.check(AppState(nodes = nodes, settings = settings)))
+            val refused = controller.check(AppState(nodes = nodes, settings = settings.copy(core = CoreOptions(fakeIpRange = "198.18.0.1/40"))))
+            println("e2e: refused settings: $refused")
+            assertTrue("a fake-IP range the core cannot use is refused", refused.isNotEmpty())
             val profile = controller.apply(AppState(nodes = nodes, settings = settings))
             core.startEngine()
             val logs = launch(Dispatchers.IO) { core.watchLogs("debug").collect { println("e2e: core ${it.level} ${it.text}") } }

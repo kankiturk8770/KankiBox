@@ -334,4 +334,74 @@
     <string name="field_alpn" translatable="false">ALPN</string>
     <string name="field_mtu" translatable="false">MTU</string>
     <string name="field_reserved" translatable="false">Reserved</string>
+    <string name="core_refused">The core refused this: %1$s</string>
+    <string name="core_default">Core default</string>
+    <string name="none_set">None</string>
+    <string name="seconds_value">%1$s s</string>
+    <string name="minutes_value">%1$s min</string>
+    <string name="hours_value">%1$s h</string>
+    <string name="invalid_range">A whole number from 0 to %1$s</string>
+    <string name="invalid_range_min">A whole number from 1 to %1$s</string>
+    <string name="invalid_cidr">An IPv4 range such as 198.18.0.1/16</string>
+    <string name="invalid_https">An https:// address</string>
+    <string name="invalid_ports">Ports or ranges such as 443, 8000-9000</string>
+    <string name="invalid_pairs">One per line: name=value</string>
+    <string name="invalid_host">A host name or address</string>
+    <string name="invalid_country">Two letters, such as IR</string>
+    <string name="section_core">Core</string>
+    <string name="unified_delay">Unified delay</string>
+    <string name="unified_delay_hint">Time the second request on a kept connection, as v2rayNG does</string>
+    <string name="tcp_concurrent">Concurrent TCP</string>
+    <string name="tcp_concurrent_hint">Dial every address of a server at once and keep the first that answers</string>
+    <string name="keep_alive_interval">TCP keepalive interval</string>
+    <string name="keep_alive_idle">TCP keepalive idle time</string>
+    <string name="disable_keep_alive">Turn off TCP keepalive</string>
+    <string name="global_ua">User agent for downloads</string>
+    <string name="section_dns_advanced">DNS: advanced</string>
+    <string name="fake_ip_range">Fake-IP range</string>
+    <string name="fake_ip_filter_mode">Fake-IP filter</string>
+    <string name="filter_blacklist">Listed domains get real IPs</string>
+    <string name="filter_whitelist">Only listed domains get fake IPs</string>
+    <string name="fake_ip_filter">Fake-IP filter domains</string>
+    <string name="use_hosts">Answer from hosts</string>
+    <string name="use_system_hosts">Use the system hosts file</string>
+    <string name="prefer_h3">Prefer HTTP/3 for DNS over HTTPS</string>
+    <string name="cache_algorithm">DNS cache</string>
+    <string name="hosts">Hosts</string>
+    <string name="hosts_hint">domain=address, one per line</string>
+    <string name="nameserver_policy">DNS by domain</string>
+    <string name="nameserver_policy_hint">pattern=server, one per line, such as +.example.com=1.1.1.1</string>
+    <string name="fallback_dns">Fallback DNS</string>
+    <string name="fallback_geoip">Fallback for answers outside the country</string>
+    <string name="fallback_geoip_code">Country code</string>
+    <string name="fallback_ipcidr">Fallback for these IP ranges</string>
+    <string name="fallback_domain">Fallback for these domains</string>
+    <string name="store_fake_ip">Keep fake IPs across restarts</string>
+    <string name="section_sniffer">Sniffing</string>
+    <string name="override_destination">Route by the sniffed domain</string>
+    <string name="force_dns_mapping">Sniff connections to resolved addresses</string>
+    <string name="parse_pure_ip">Sniff connections to bare IPs</string>
+    <string name="sniff_http_ports">HTTP ports</string>
+    <string name="sniff_tls_ports">TLS ports</string>
+    <string name="sniff_quic_ports">QUIC ports</string>
+    <string name="sniff_force_domains">Always sniff these domains</string>
+    <string name="sniff_skip_domains">Never sniff these domains</string>
+    <string name="section_ntp">Time sync (NTP)</string>
+    <string name="ntp">Keep the core\'s own clock</string>
+    <string name="ntp_hint">For VMess, TUIC and others that fail when the phone\'s time is off</string>
+    <string name="ntp_server">NTP server</string>
+    <string name="ntp_port">NTP port</string>
+    <string name="ntp_interval">Sync every</string>
+    <string name="geo_mmdb_url">GeoIP source</string>
+    <string name="geo_asn_url">ASN source</string>
+    <string name="geo_site_url">GeoSite source</string>
+    <string name="geo_auto_update">Update geo data automatically</string>
+    <string name="geo_update_interval">Update every</string>
+    <string name="section_override">Core config (JSON)</string>
+    <string name="override">Other core options</string>
+    <string name="override_hint">Merged over the profile as the core reads it (Clash / mihomo keys). KankiBox sets these itself: %1$s</string>
+    <plurals name="override_count">
+        <item quantity="one">%1$s option set</item>
+        <item quantity="other">%1$s options set</item>
+    </plurals>
 </resources>
