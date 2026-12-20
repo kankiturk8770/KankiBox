@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.kankibox.R
 import app.kankibox.app.Delay
+import app.kankibox.app.Diagnostics
 import app.kankibox.app.describeDevice
 import app.kankibox.app.toDelay
 import app.kankibox.app.graph
@@ -313,13 +314,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Writes the log to a file and hands its URI to [onReady], for the share sheet. */
-    fun shareLogs(onReady: (Uri) -> Unit) = action("log") {
-        val uri = withContext(Dispatchers.IO) { LogFile.write(getApplication(), logHeader()) }
+    /** The diagnostics file to send for help (`Diagnostics`): what the core runs, settings in counts, the log with addresses and keys hidden. */
+    fun shareDiagnostics(onReady: (Uri) -> Unit) = action("log") {
+        val capabilities = try {
+            Result.success(graph.core.capabilities())
+        } catch (error: CoreCallException) {
+            AppLog.w("ui: core capabilities unavailable", error)
+            Result.failure(error)
+        } catch (error: CoreUnavailableException) {
+            AppLog.w("ui: core capabilities unavailable", error)
+            Result.failure(error)
+        }
+        val text = Diagnostics.render(logHeader(), capabilities, state.value, AppLog.export(""))
+        val uri = withContext(Dispatchers.IO) { LogFile.write(getApplication(), text) }
         onReady(uri)
     }
 
     /** Device, app and core versions and the time: the first lines of a log that is sent. */
     fun logHeader(): String = "${describeDevice()}\nexported ${Instant.now()}"
+
+    /** The log to copy: header on top, servers, keys and links hidden as in the shared file. */
+    fun copyableLog(maxChars: Int): String = Diagnostics.log(AppLog.export(logHeader(), maxChars), state.value)
 
     /** Android 13+ confirms a copy itself; older versions get a message. */
     fun copied() {

@@ -62,7 +62,8 @@ private enum class LogFilter(val lowest: AppLog.Level, val label: Int) {
 
 /**
  * Everything the app and the core logged since the app started (and the last crash), newest at
- * the bottom. Copy or share sends all of it with the device and versions on top.
+ * the bottom. Copy sends it with addresses and keys hidden; share sends the diagnostics file
+ * (`Diagnostics`): versions, what the core runs, settings in counts and the same hidden log.
  */
 @Composable
 fun LogsScreen(model: MainViewModel, onBack: () -> Unit) {
@@ -85,21 +86,22 @@ fun LogsScreen(model: MainViewModel, onBack: () -> Unit) {
             }
             FilterMenu(filter) { filter = it }
             IconButton({
-                val clip = ClipData.newPlainText("KankiBox log", AppLog.export(model.logHeader(), COPY_MAX_CHARS))
+                // Copied text can end up anywhere: addresses, links and keys are hidden as in the shared file.
+                val clip = ClipData.newPlainText("KankiBox log", model.copyableLog(COPY_MAX_CHARS))
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
                 model.copied()
             }) { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.copy)) }
             IconButton({
-                model.shareLogs { uri ->
+                model.shareDiagnostics { uri ->
                     val send = Intent(Intent.ACTION_SEND)
                         .setType("text/plain")
                         .putExtra(Intent.EXTRA_STREAM, uri)
-                        .putExtra(Intent.EXTRA_SUBJECT, "KankiBox log")
+                        .putExtra(Intent.EXTRA_SUBJECT, "KankiBox diagnostics")
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     send.clipData = ClipData.newRawUri("KankiBox log", uri)
                     context.startActivity(Intent.createChooser(send, null))
                 }
-            }) { Icon(Icons.Rounded.Share, stringResource(R.string.share_log)) }
+            }) { Icon(Icons.Rounded.Share, stringResource(R.string.share_diagnostics)) }
             IconButton({ AppLog.clear(); frozen = emptyList() }) { Icon(Icons.Rounded.DeleteSweep, stringResource(R.string.clear)) }
         },
     ) { padding ->

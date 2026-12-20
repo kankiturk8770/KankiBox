@@ -3,7 +3,7 @@ package app.kankibox.ui
 import app.kankibox.profile.CustomRule
 import app.kankibox.ui.screens.Validation
 import app.kankibox.ui.screens.flag
-import app.kankibox.ui.screens.maskedAddress
+import app.kankibox.util.Redact
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,12 +23,12 @@ class ValidationTest {
 
     @Test
     fun `the list hides the middle of server addresses`() {
-        assertEquals("203.*.*.45:443", maskedAddress("203.0.113.45", 443))
-        assertEquals("edg***.com:8443", maskedAddress("edge.example.com", 8443))
-        assertEquals("a.io:80", maskedAddress("a.io", 80))
-        assertEquals("[200***8::1]:443", maskedAddress("2001:db8::1", 443))
+        assertEquals("203.*.*.45:443", Redact.address("203.0.113.45", 443))
+        assertEquals("edg***.com:8443", Redact.address("edge.example.com", 8443))
+        assertEquals("a.io:80", Redact.address("a.io", 80))
+        assertEquals("[200***8::1]:443", Redact.address("2001:db8::1", 443))
         // A name that only looks like an address keeps the general rule.
-        assertEquals("1.2***.b.c:443", maskedAddress("1.2.a.b.c", 443))
+        assertEquals("1.2***.b.c:443", Redact.address("1.2.a.b.c", 443))
     }
 
     @Test

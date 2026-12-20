@@ -163,6 +163,9 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
         return result.jsonObject["config"] as? JsonObject ?: throw CoreCallException("config.read", 0, "data", "no config in the answer")
     }
 
+    /** What this core build runs: protocols, transports, rule types, plugins, features (`core.capabilities`). */
+    suspend fun capabilities(): JsonObject = call("core.capabilities").jsonObject
+
     /** Share links of [proxies], one per proxy in order; empty where the core has no link form for it. */
     suspend fun encodeLinks(proxies: List<JsonObject>): List<String> {
         val result = call("convert.encodeLinks", buildJsonObject { put("proxies", JsonArray(proxies)) })

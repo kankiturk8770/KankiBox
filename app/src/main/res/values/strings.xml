@@ -160,7 +160,7 @@
     <string name="log_filter_info">Info and above</string>
     <string name="log_filter_warn">Warnings and errors</string>
     <string name="log_filter_error">Errors only</string>
-    <string name="share_log">Share log file</string>
+    <string name="share_diagnostics">Share diagnostics</string>
     <string name="about_version">Version %1$s (%2$s)</string>
     <string name="about_core_title">Core</string>
     <string name="about_device">Device</string>

@@ -37,7 +37,7 @@ KankiBox runs every protocol in a single in-process core, [Concord](https://gith
 - Smart routing for Iran: `.ir` and Iranian IPs direct, optional ad blocking, custom rules.
 - DNS: Fake-IP or real IP, DoH/DoT/DoQ remote DNS, direct DNS for Iranian domains, no DNS or IPv6 leaks.
 - Per-app routing, local HTTP/SOCKS proxy, LAN sharing, Quick Settings tile, Always-on VPN.
-- Tap the status bar to test the connection (real delay, exit IP and country); live speed in the notification, logs to copy or share.
+- Tap the status bar to test the connection (real delay, exit IP and country); live speed in the notification, logs to copy, a diagnostics file to share (what the core runs, settings in counts, the log with addresses, links and keys hidden).
 - Service check through the running connection: Google, YouTube Premium, ChatGPT, Gemini, Claude, GitHub, Netflix, Spotify, Discord and TikTok, with the region each one sees.
 - Servers and settings encrypted with the Android Keystore; no backups, no analytics, no ads.
 - A server list like v2rayNG's: a tab per subscription, side menu and status bar; light, dark or system theme; Persian and English, right-to-left layout.
