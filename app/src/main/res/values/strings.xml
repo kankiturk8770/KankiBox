@@ -41,7 +41,9 @@
     <string name="delete_duplicates">Remove duplicates</string>
     <string name="delete_shown">Delete servers shown</string>
     <string name="empty_title">No servers yet</string>
-    <string name="empty_body">Paste a link (vless, vmess, trojan, ss, hysteria2, tuic, wireguard, masque…), scan a QR code, open a .conf file or add a subscription.</string>
+    <string name="empty_protocols">Protocols</string>
+    <string name="empty_formats">Formats</string>
+    <string name="empty_formats_list">Share links · QR codes · subscriptions (base64 or plain) · Clash YAML · Xray JSON · WireGuard / AmneziaWG .conf · AmneziaVPN keys</string>
 
     <string name="import_clipboard">Paste from clipboard</string>
     <string name="import_qr">Scan QR code</string>
@@ -144,7 +146,6 @@
     <string name="copied">Copied</string>
     <string name="no_server_selected">No server selected</string>
     <string name="status_idle">Not connected</string>
-    <string name="status_connected">Connected · %1$s</string>
     <string name="status_testing">Testing the connection…</string>
     <string name="status_tap_to_test">Tap here to test the connection</string>
     <string name="auto_select_menu">Auto-select fastest</string>

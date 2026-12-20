@@ -203,7 +203,7 @@ grep -q "started" "$work/xray.log" || { echo "e2e: xray did not start" >&2; cat 
 cd "$root"
 log="$work/gradle.log"
 mkdir -p "$work/home"
-if ! KB_E2E_HOME="$work/home" KB_E2E_CONCORD="$concord" KB_E2E_INPUTS="$work/inputs" KB_E2E_URL="$TARGET" KB_E2E_EXIT="$EXIT_IP $EXIT_LOC" \
+if ! KB_E2E_HOME="$work/home" KB_E2E_CONCORD="$concord" KB_E2E_INPUTS="$work/inputs" KB_E2E_URL="$TARGET" KB_E2E_EXIT="$EXIT_LOC" \
   ./gradlew --no-daemon :app:testDebugUnitTest --tests 'app.kankibox.e2e.*' --rerun-tasks -i > "$log" 2>&1; then
   grep -E "e2e:|FAILED|AssertionError|Exception" "$log" >&2
   echo "e2e: failed; rerun with KB_E2E_KEEP=1 to keep the logs in the work directory" >&2

@@ -53,8 +53,7 @@ class ValidationTest {
     @Test
     fun `cloudflare trace and country flags`() {
         val exit = MainViewModel.parseTrace("fl=1\nip=198.51.100.7\nloc=SE\nwarp=off")!!
-        assertEquals("198.51.100.7", exit.ip)
-        assertEquals("SE", exit.country)
+        assertEquals(ExitInfo("SE"), exit)
         assertNull(MainViewModel.parseTrace("nothing"))
         assertEquals("🇸🇪", flag("SE"))
         assertEquals("", flag("xx"))

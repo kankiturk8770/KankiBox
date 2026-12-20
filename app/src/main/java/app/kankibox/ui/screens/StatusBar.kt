@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -35,23 +34,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.kankibox.R
 import app.kankibox.app.Delay
 import app.kankibox.core.Traffic
 import app.kankibox.ui.ExitCheck
 import app.kankibox.ui.components.PingBadge
-import app.kankibox.ui.components.ltr
 import app.kankibox.ui.theme.Mono
 import app.kankibox.ui.theme.kanki
 import app.kankibox.util.countryName
@@ -77,15 +77,14 @@ data class StatusInfo(
 )
 
 /**
- * The dock over the bottom of the server list. Its text says the state, the server traffic goes
- * to and, while connected, the exit address with its country and the speeds; the round badge is
- * the delay; the power button connects (red while off, green with a dark glyph while on). Tapping
- * the dock tests the connection, or the selected server while disconnected. The button stays on
- * the physical right in both directions, under the thumb; the text keeps the language's direction.
+ * The dock over the bottom of the server list. The power button (red while off, green with a dark
+ * glyph while on) and the delay badge sit at the start side, the text at the end side: in Persian
+ * the controls are on the right and the server's name on the left, mirrored in English. The text
+ * says the state, the server traffic goes to and, while connected, the exit's flag and country.
+ * Tapping the dock tests the connection, or the selected server while disconnected.
  */
 @Composable
 fun StatusBar(info: StatusInfo, onTest: () -> Unit, onToggle: () -> Unit, modifier: Modifier = Modifier) {
-    val textDirection = LocalLayoutDirection.current
     val shape = RoundedCornerShape(36.dp)
     Box(
         modifier
@@ -94,89 +93,84 @@ fun StatusBar(info: StatusInfo, onTest: () -> Unit, onToggle: () -> Unit, modifi
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
     ) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .shadow(4.dp, shape)
-                    .clip(shape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .clickable(enabled = !info.vpn.busy, onClick = onTest)
-                    .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CompositionLocalProvider(LocalLayoutDirection provides textDirection) {
-                    Readout(info, Modifier.weight(1f))
-                }
-                Spacer(Modifier.width(8.dp))
-                if (info.delay != null || info.vpn is VpnState.Connected) {
-                    PingBadge(info.delay, size = 40.dp, onClick = if (info.vpn.busy) null else onTest)
-                    Spacer(Modifier.width(6.dp))
-                }
-                PowerButton(info.vpn, onToggle)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .shadow(4.dp, shape)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clickable(enabled = !info.vpn.busy, onClick = onTest)
+                .padding(start = 6.dp, end = 18.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PowerButton(info.vpn, onToggle)
+            if (info.delay != null || info.vpn is VpnState.Connected) {
+                Spacer(Modifier.width(6.dp))
+                PingBadge(info.delay, size = 40.dp, onClick = if (info.vpn.busy) null else onTest)
             }
+            Spacer(Modifier.width(12.dp))
+            Readout(info, Modifier.weight(1f))
         }
     }
 }
 
-/** Up to three short lines: state (with uptime), server, then exit and country, a test or speeds. */
+/**
+ * Two short lines at the end side: the server traffic goes to, then under it the exit's flag and
+ * country with the uptime while connected, a test or speeds before the exit is known, or the state.
+ */
 @Composable
 private fun Readout(info: StatusInfo, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val server = info.serverName ?: stringResource(R.string.no_server_selected)
     val vpn = info.vpn
-    val head = when (vpn) {
+    val state = when (vpn) {
         VpnState.Idle -> stringResource(R.string.status_idle)
         VpnState.Connecting -> stringResource(R.string.state_connecting)
         VpnState.Disconnecting -> stringResource(R.string.state_disconnecting)
         is VpnState.Failed -> stringResource(R.string.state_failed)
-        is VpnState.Connected -> stringResource(R.string.status_connected, uptime(vpn.since))
+        is VpnState.Connected -> stringResource(R.string.state_connected_to, server)
     }
-    val headColor = when (vpn) {
-        is VpnState.Connected -> MaterialTheme.kanki.delayGood
-        is VpnState.Failed -> scheme.error
-        else -> scheme.onSurfaceVariant
-    }
-    Column(modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        Text(head, style = MaterialTheme.typography.labelMedium, color = headColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(server, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        when {
-            vpn is VpnState.Failed -> Text(vpn.message, style = MaterialTheme.typography.bodySmall, color = scheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            vpn !is VpnState.Connected -> Unit
-            info.probing -> Detail(stringResource(R.string.status_testing))
-            info.exit != null -> ExitLine(info.exit)
-            info.traffic != null -> Detail("↑ ${formatSpeed(info.traffic.up)}   ↓ ${formatSpeed(info.traffic.down)}", mono = true)
-            else -> Detail(stringResource(R.string.status_tap_to_test))
+    Column(
+        modifier.semantics(mergeDescendants = true) {
+            liveRegion = LiveRegionMode.Polite
+            stateDescription = state
+        },
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalAlignment = Alignment.End,
+    ) {
+        Line(server, MaterialTheme.typography.titleSmall, scheme.onSurface, FontWeight.SemiBold)
+        when (vpn) {
+            is VpnState.Failed -> Line(vpn.message, MaterialTheme.typography.bodySmall, scheme.error, lines = 2)
+            is VpnState.Connected -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val country = info.exit?.exit?.country?.takeIf(String::isNotEmpty)
+                when {
+                    info.probing -> Detail(stringResource(R.string.status_testing))
+                    country != null -> ExitCountry(country)
+                    info.traffic != null -> Detail("↑ ${formatSpeed(info.traffic.up)}  ↓ ${formatSpeed(info.traffic.down)}", mono = true)
+                    else -> Detail(stringResource(R.string.status_tap_to_test))
+                }
+                Detail(uptime(vpn.since), mono = true)
+            }
+            else -> Detail(state)
         }
     }
 }
 
+/** One line of the readout, kept to the end side of the dock. */
 @Composable
-private fun Detail(text: String, mono: Boolean = false) {
-    Text(
-        text,
-        style = if (mono) MaterialTheme.typography.bodySmall.merge(Mono) else MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+private fun Line(text: String, style: TextStyle, color: Color, weight: FontWeight? = null, lines: Int = 1) {
+    Text(text, style = style, color = color, fontWeight = weight, textAlign = TextAlign.End, maxLines = lines, overflow = TextOverflow.Ellipsis)
 }
 
-/** The exit address and a badge with the country's flag and name. */
 @Composable
-private fun ExitLine(check: ExitCheck) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            ltr(check.exit.ip),
-            Modifier.weight(1f, fill = false),
-            style = MaterialTheme.typography.bodySmall.merge(Mono),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val country = check.exit.country
-        if (country.isNotEmpty()) Pill(listOf(flag(country), countryName(country)).filter(String::isNotEmpty).joinToString(" "), accent = true)
-    }
+private fun Detail(text: String, mono: Boolean = false) {
+    Line(text, if (mono) MaterialTheme.typography.bodySmall.merge(Mono) else MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Where traffic leaves: the country's flag beside its name, never the address. */
+@Composable
+private fun ExitCountry(country: String) {
+    Pill(listOf(flag(country), countryName(country)).filter(String::isNotEmpty).joinToString(" "), accent = true)
 }
 
 /** Red while off, amber while busy, green with a halo and a dark glyph while connected. */

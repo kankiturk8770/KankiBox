@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -20,7 +22,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -57,7 +61,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -80,7 +83,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -91,6 +93,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kankibox.R
 import app.kankibox.app.Delay
+import app.kankibox.editor.Family
+import app.kankibox.editor.ProxyForms
 import app.kankibox.model.Node
 import app.kankibox.model.Subscription
 import app.kankibox.store.AppState
@@ -228,7 +232,7 @@ fun MainScreen(model: MainViewModel, open: (Page) -> Unit, openGroups: (String) 
                         }
                     }
                     if (app.nodes.isEmpty()) {
-                        EmptyServers(importActions)
+                        EmptyServers()
                     } else {
                         HorizontalPager(pager, Modifier.fillMaxSize(), key = { groups.getOrNull(it)?.id ?: ALL_KEY }) { index ->
                             val group = groups.getOrElse(index) { groups.first() }
@@ -460,27 +464,35 @@ private fun MoreMenu(
     }
 }
 
+/**
+ * The home screen before any server: what can be imported, nothing more (the buttons above add them).
+ * The protocols are the add page's own forms, each one a type the core runs.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EmptyServers(actions: ImportActions) {
+private fun EmptyServers() {
     Column(
-        Modifier.fillMaxSize().padding(32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(stringResource(R.string.empty_title), style = MaterialTheme.typography.titleLarge)
-        Text(stringResource(R.string.empty_body), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        EmptyAction(Icons.Rounded.ContentPaste, R.string.import_clipboard, actions.clipboard)
-        EmptyAction(Icons.Rounded.QrCodeScanner, R.string.import_qr, actions.qr)
-        EmptyAction(Icons.Rounded.Subscriptions, R.string.import_subscription, actions.subscription)
-        EmptyAction(Icons.Rounded.Tune, R.string.add_manually, actions.manual)
-    }
-}
-
-@Composable
-private fun EmptyAction(icon: ImageVector, label: Int, onClick: () -> Unit) {
-    OutlinedButton(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Icon(icon, null, Modifier.padding(end = 8.dp))
-        Text(stringResource(label))
+        Text(stringResource(R.string.empty_title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.empty_protocols), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ProxyForms.families.forEach { (family, forms) ->
+                forms.forEach { form -> Pill(form.title, accent = family != Family.OTHER, outlined = family == Family.OTHER) }
+            }
+        }
+        Text(stringResource(R.string.empty_formats), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text(
+            stringResource(R.string.empty_formats_list),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

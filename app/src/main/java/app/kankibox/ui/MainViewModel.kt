@@ -66,8 +66,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** The exit address a server gives, from Cloudflare's trace: IP and two-letter country. */
-data class ExitInfo(val ip: String, val country: String)
+/** Where a server's traffic leaves, from Cloudflare's trace: the two-letter country (the address is never shown). */
+data class ExitInfo(val country: String)
 
 /** A connection test through the tunnel: where traffic leaves and its real delay (v2rayNG's "tap to check"). */
 data class ExitCheck(val exit: ExitInfo, val ms: Long)
@@ -607,11 +607,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         /** The services the check asks the core about, in the order the page lists them. */
         val SERVICES = listOf("google", "youtube", "chatgpt", "gemini", "claude", "github", "netflix", "spotify", "discord", "tiktok")
 
-        /** `ip=1.2.3.4` and `loc=DE` lines of a Cloudflare trace. */
+        /** The `loc=DE` line of a Cloudflare trace; a body without its `ip=` line is no trace. */
         fun parseTrace(body: String): ExitInfo? {
             val fields = body.lineSequence().mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }.toMap()
-            val ip = fields["ip"]?.takeIf { it.isNotEmpty() } ?: return null
-            return ExitInfo(ip, fields["loc"].orEmpty())
+            if (fields["ip"].isNullOrEmpty()) return null
+            return ExitInfo(fields["loc"].orEmpty())
         }
     }
 }

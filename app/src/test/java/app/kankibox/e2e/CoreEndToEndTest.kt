@@ -50,7 +50,7 @@ class CoreEndToEndTest {
     private val binary = System.getenv("KB_E2E_CONCORD")?.let(::File)
     private val inputs = System.getenv("KB_E2E_INPUTS")?.let(::File)
     private val target = System.getenv("KB_E2E_URL")
-    private val expected = System.getenv("KB_E2E_EXIT")?.split(' ')?.let { ExitInfo(it[0], it[1]) }
+    private val expected = System.getenv("KB_E2E_EXIT")?.let(::ExitInfo)
 
     @Test
     fun `imported links connect through the real core`() = runBlocking {

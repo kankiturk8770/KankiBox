@@ -40,7 +40,9 @@
     <string name="delete_duplicates">حذف تکراری‌ها</string>
     <string name="delete_shown">حذف سرورهای نمایش‌داده‌شده</string>
     <string name="empty_title">هنوز سروری نداری</string>
-    <string name="empty_body">لینک بچسبان (vless، vmess، trojan، ss، hysteria2، tuic، wireguard، masque…)، کد QR اسکن کن، فایل ‎.conf‎ باز کن یا ساب اضافه کن.</string>
+    <string name="empty_protocols">پروتکل‌ها</string>
+    <string name="empty_formats">قالب‌ها</string>
+    <string name="empty_formats_list">لینک اشتراک‌گذاری · کد QR · اشتراک (base64 یا ساده) · Clash YAML · Xray JSON · فایل ‎.conf‎ وایرگارد / AmneziaWG · کلید AmneziaVPN</string>
 
     <string name="import_clipboard">چسباندن از کلیپ‌بورد</string>
     <string name="import_qr">اسکن کد QR</string>
@@ -143,7 +145,6 @@
     <string name="copied">کپی شد</string>
     <string name="no_server_selected">سروری انتخاب نشده</string>
     <string name="status_idle">وصل نیست</string>
-    <string name="status_connected">وصل · %1$s</string>
     <string name="status_testing">در حال تست اتصال…</string>
     <string name="status_tap_to_test">برای تست اتصال اینجا بزن</string>
     <string name="auto_select_menu">انتخاب خودکار سریع‌ترین</string>

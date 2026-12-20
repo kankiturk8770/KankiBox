@@ -37,7 +37,7 @@ KankiBox runs every protocol in a single in-process core, [Concord](https://gith
 - Smart routing for Iran: `.ir` and Iranian IPs direct, optional ad blocking, custom rules.
 - DNS: Fake-IP or real IP, DoH/DoT/DoQ remote DNS, direct DNS for Iranian domains, no DNS or IPv6 leaks.
 - Per-app routing, local HTTP/SOCKS proxy, LAN sharing, Quick Settings tile, Always-on VPN.
-- Tap the status bar to test the connection (real delay, exit IP and country); live speed in the notification, logs to copy, a diagnostics file to share (what the core runs, settings in counts, the log with addresses, links and keys hidden).
+- Tap the status bar to test the connection (real delay, exit country and flag); live speed in the notification, logs to copy, a diagnostics file to share (what the core runs, settings in counts, the log with addresses, links and keys hidden).
 - Service check through the running connection: Google, YouTube Premium, ChatGPT, Gemini, Claude, GitHub, Netflix, Spotify, Discord and TikTok, with the region each one sees.
 - Servers and settings encrypted with the Android Keystore; no backups, no analytics, no ads.
 - A server list like v2rayNG's: a tab per subscription, side menu and status bar; light, dark or system theme; Persian and English, right-to-left layout.
@@ -82,7 +82,7 @@ VLESS (با REALITY، Vision، XHTTP، WS، gRPC، H2، HTTPUpgrade)، VMess، T
 - مسیریابی هوشمند برای ایران: سایت‌ها و IPهای ایرانی مستقیم، مسدود کردن تبلیغات و قوانین دلخواه.
 - DNS با Fake-IP یا IP واقعی، DoH/DoT/DoQ، DNS مستقیم برای دامنه‌های ایرانی، بدون نشت DNS یا IPv6.
 - پروکسی برای برنامه‌های انتخابی، پروکسی محلی HTTP/SOCKS، اشتراک روی شبکه محلی، کاشی تنظیمات سریع و VPN همیشه روشن.
-- تست اتصال با لمس نوار وضعیت (پینگ واقعی، IP و کشور خروجی)، سرعت زنده در اعلان و لاگ قابل کپی و اشتراک.
+- تست اتصال با لمس نوار وضعیت (پینگ واقعی، پرچم و کشور خروجی)، سرعت زنده در اعلان و لاگ قابل کپی و اشتراک.
 - بررسی سرویس‌ها از همان اتصال: گوگل، یوتیوب پریمیوم، ChatGPT، Gemini، Claude، GitHub، نتفلیکس، اسپاتیفای، دیسکورد و تیک‌تاک، همراه با کشوری که هر سرویس می‌بیند.
 - سرورها و تنظیمات با Android Keystore رمز می‌شوند؛ بدون بکاپ ابری، بدون آمارگیری و بدون تبلیغ.
 - فهرست سرورها مثل v2rayNG: یک زبانه برای هر ساب، منوی کناری و نوار وضعیت؛ تم روشن، تیره یا هماهنگ با سیستم؛ فارسی و انگلیسی، راست‌چین.
