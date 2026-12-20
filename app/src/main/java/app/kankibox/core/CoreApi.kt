@@ -33,9 +33,6 @@ data class Traffic(val up: Long = 0, val down: Long = 0, val totalUp: Long = 0, 
 data class LogEntry(val level: String, val time: Long, val text: String)
 
 @Serializable
-data class EngineStatus(val state: String, val kind: String? = null)
-
-@Serializable
 data class ConfigWarning(val level: String, val code: String? = null, val path: String = "", val message: String)
 
 /** One `delay.run` or `delay.test` result: milliseconds when positive, [TIMEOUT] or [FAILED]. */
@@ -252,9 +249,6 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
         stream("log.watch", buildJsonObject { put("level", level); put("ignoreLogLevel", true) })
             .mapNotNull { it as? JsonObject }
             .map { CoreJson.decodeFromJsonElement<LogEntry>(it) }
-
-    fun watchEngine(): Flow<EngineStatus> =
-        stream("engine.state").map { CoreJson.decodeFromJsonElement<EngineStatus>(it) }
 
     suspend fun networkChanged(dnsServers: List<String>?, interfaceChanged: Boolean) {
         call(
