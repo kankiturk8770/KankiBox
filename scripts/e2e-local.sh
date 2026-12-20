@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs CoreEndToEndTest against the real Concord core and local Xray servers on loopback:
-# VLESS REALITY (Vision and XHTTP), VMess WS, Trojan TLS, Shadowsocks 2022 and WireGuard.
+# VLESS REALITY (Vision and XHTTP), VMess WS, Trojan TLS, Shadowsocks 2022 and WireGuard, from
+# share links and files, and a Clash profile run with its own groups and rules.
 # Keys, UUIDs and the certificate are made fresh for every run; nothing secret is kept.
 #
 #   KB_XRAY_BIN=/path/to/xray KB_CONCORD_BIN=/path/to/concord ./scripts/e2e-local.sh
@@ -93,6 +94,26 @@ ss_user="$(printf '%s' "2022-blake3-aes-128-gcm:$ss_password" | base64 -w0 | tr 
   echo "trojan://$trojan_password@127.0.0.1:$TROJAN_PORT?security=tls&sni=test.example.com&allowInsecure=1&type=tcp#Trojan"
   echo "ss://$ss_user@127.0.0.1:$SS_PORT#SS2022"
 } > "$work/inputs/links.txt"
+# A Clash profile as panels send it: their own header, DNS and TUN (KankiBox's replace them), an
+# anchor shared by two servers, groups and rules. It must run whole, picks included.
+cat > "$work/inputs/clash.yaml" << YAML
+port: 7890
+mode: rule
+log-level: info
+dns: {enable: true, enhanced-mode: fake-ip, nameserver: [https://1.1.1.1/dns-query]}
+tun: {enable: true, stack: system}
+x-tls: &tls {sni: test.example.com, skip-cert-verify: true}
+proxies:
+  - {name: "Trojan YAML", type: trojan, server: 127.0.0.1, port: $TROJAN_PORT, password: "$trojan_password", <<: *tls}
+  - {name: "SS YAML", type: ss, server: 127.0.0.1, port: $SS_PORT, cipher: 2022-blake3-aes-128-gcm, password: "$ss_password"}
+proxy-groups:
+  - {name: "🚀 Proxy", type: select, proxies: ["♻️ Auto", "🎯 Manual"]}
+  - {name: "♻️ Auto", type: url-test, proxies: ["Trojan YAML", "SS YAML"], url: "$TARGET", interval: 300}
+  - {name: "🎯 Manual", type: select, proxies: ["Trojan YAML", "SS YAML"]}
+rules:
+  - DOMAIN-SUFFIX,example.com,🎯 Manual
+  - MATCH,🚀 Proxy
+YAML
 cat > "$work/inputs/wireguard.conf" << CONF
 [Interface]
 PrivateKey = $wg_client_private

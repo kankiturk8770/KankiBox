@@ -23,6 +23,9 @@ data class Node(
     val link: String? = null,
 ) {
     val type: String get() = proxy.text("type").orEmpty().lowercase()
+
+    /** The name a Clash profile's groups and rules know it by: as imported, whatever it was renamed to here. */
+    val profileName: String get() = proxy.text("name") ?: name
     val server: String get() = proxy.text("server").orEmpty()
     val port: Int get() = proxy["port"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
 

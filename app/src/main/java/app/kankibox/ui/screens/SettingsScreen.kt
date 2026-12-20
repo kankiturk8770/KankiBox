@@ -84,7 +84,7 @@ fun SettingsScreen(model: MainViewModel, open: (Page) -> Unit, onLanguage: (Lang
                 if (fetching) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) else Switch(s.blockAds, model::setBlockAds)
             }
             RowDivider()
-            SettingRow(stringResource(R.string.per_app), stringResource(perAppLabel(s.perAppMode)), onClick = { open(Page.PER_APP) })
+            SettingRow(stringResource(R.string.per_app), stringResource(perAppLabel(s.perAppMode)), onClick = { open(Page.PerApp) })
         }
 
         SectionTitle(stringResource(R.string.section_app))
@@ -92,7 +92,7 @@ fun SettingsScreen(model: MainViewModel, open: (Page) -> Unit, onLanguage: (Lang
             SettingRow(
                 stringResource(R.string.subscriptions),
                 pluralStringResource(R.plurals.subscriptions_count, app.subscriptions.size, app.subscriptions.size),
-                onClick = { open(Page.SUBSCRIPTIONS) },
+                onClick = { open(Page.Subscriptions) },
             )
             RowDivider()
             SwitchRow(stringResource(R.string.auto_update_subscriptions), null, s.autoUpdateSubscriptions) { on -> update { it.copy(autoUpdateSubscriptions = on) } }
@@ -153,7 +153,7 @@ private fun Advanced(model: MainViewModel, s: Settings, geoip: Boolean, geosite:
             update { it.copy(mtu = text.toInt()) }
         }
         RowDivider()
-        SettingRow(stringResource(R.string.custom_rules), pluralStringResource(R.plurals.custom_rules_count, s.customRules.size, s.customRules.size), onClick = { open(Page.RULES) })
+        SettingRow(stringResource(R.string.custom_rules), pluralStringResource(R.plurals.custom_rules_count, s.customRules.size, s.customRules.size), onClick = { open(Page.Rules) })
     }
 
     SectionTitle(stringResource(R.string.section_proxy))
@@ -189,7 +189,7 @@ private fun Advanced(model: MainViewModel, s: Settings, geoip: Boolean, geosite:
     GlassCard(Modifier.fillMaxWidth(), padding = 0.dp) {
         ChoiceRow(stringResource(R.string.log_level), Settings.LOG_LEVELS, s.logLevel, { it }) { level -> update { it.copy(logLevel = level) } }
         RowDivider()
-        SettingRow(stringResource(R.string.logs), onClick = { open(Page.LOGS) })
+        SettingRow(stringResource(R.string.logs), onClick = { open(Page.Logs) })
     }
 }
 

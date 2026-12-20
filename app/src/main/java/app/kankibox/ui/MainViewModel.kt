@@ -2,6 +2,7 @@ package app.kankibox.ui
 
 import android.app.Application
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,7 +12,9 @@ import app.kankibox.app.graph
 import app.kankibox.core.CoreCallException
 import app.kankibox.core.CoreUnavailableException
 import app.kankibox.core.DelayResult
+import app.kankibox.core.GroupInfo
 import app.kankibox.core.LogEntry
+import app.kankibox.core.ServiceCheck
 import app.kankibox.core.Traffic
 import app.kankibox.core.resubscribing
 import app.kankibox.importer.ImportException
@@ -20,6 +23,8 @@ import app.kankibox.importer.SubscriptionFetcher
 import app.kankibox.model.Node
 import app.kankibox.model.Settings
 import app.kankibox.profile.RuntimeProfile
+import app.kankibox.store.activeProfile
+import app.kankibox.store.choice
 import app.kankibox.vpn.VpnControl
 import app.kankibox.vpn.VpnState
 import kotlinx.coroutines.CancellationException
@@ -37,6 +42,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -72,7 +78,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val messages = messageQueue.receiveAsFlow()
 
     private val busyFlags = MutableStateFlow<Set<String>>(emptySet())
-    /** Long actions in progress ("import", "refresh:<id>", "geo:<type>", "test", "check", "export"), for spinners and disabled buttons. */
+    /** Long actions in progress ("import", "refresh:<id>", "geo:<type>", "test", "check", "export", "services"), for spinners and disabled buttons. */
     val busy: StateFlow<Set<String>> = busyFlags.asStateFlow()
 
     val traffic: StateFlow<Traffic?> = vpn.map { it is VpnState.Connected }
@@ -82,6 +88,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val checkResult = MutableStateFlow<ConnectionCheck?>(null)
     val check: StateFlow<ConnectionCheck?> = checkResult.asStateFlow()
     private var checkJob: Job? = null
+
+    /** The running profile's groups, live while connected and while a screen shows them. */
+    val liveGroups: StateFlow<Map<String, GroupInfo>> = vpn.map { it is VpnState.Connected }.distinctUntilChanged()
+        .flatMapLatest { up -> if (up) graph.core.watchGroups().resubscribing("groups") else flowOf(emptyMap()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MS), emptyMap())
+
+    private val serviceResults = MutableStateFlow<Map<String, ServiceCheck>>(emptyMap())
+    /** The last service check through the connection, by service name. */
+    val services: StateFlow<Map<String, ServiceCheck>> = serviceResults.asStateFlow()
 
     private val logLines = MutableStateFlow<List<LogEntry>>(emptyList())
     val logs: StateFlow<List<LogEntry>> = logLines.asStateFlow()
@@ -98,13 +113,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             vpn.map { it is VpnState.Connected }.distinctUntilChanged().collect { up ->
                 checkJob?.cancel()
                 checkResult.value = null
+                serviceResults.value = emptyMap()
                 if (up) checkConnection()
             }
         }
         viewModelScope.launch {
             // Another server means another answer: the old one is cleared, not shown as current.
-            state.map { it.settings.selectedNodeId to it.settings.autoSelect }.distinctUntilChanged().drop(1).collect {
+            state.map { it.choice() }.distinctUntilChanged().drop(1).collect {
                 if (checkResult.value !is ConnectionCheck.Running) checkResult.value = null
+                if ("services" !in busy.value) serviceResults.value = emptyMap()
             }
         }
     }
@@ -156,9 +173,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         VpnControl.stop(getApplication())
     }
 
-    fun select(node: Node) = launchSaving { graph.library.select(node.id) }
+    /** Selects [node]; in a Clash profile that no select group leads to it, says where to pick it instead. */
+    fun select(node: Node) = launchSaving {
+        graph.library.select(node.id)
+        val now = state.value
+        if (now.activeProfile()?.id == node.group && now.choice().node?.id != node.id) say(text(R.string.profile_no_route))
+    }
 
     fun setAutoSelect(on: Boolean) = launchSaving { graph.library.updateSettings { it.copy(autoSelect = on) } }
+
+    /** Picks [member] in [group] of a Clash profile; that profile runs from then on. */
+    fun pick(subscriptionId: String, group: String, member: String) = launchSaving { graph.library.pick(subscriptionId, group, member) }
+
+    fun setUseProfile(id: String, on: Boolean) = launchSaving { graph.library.setUseProfile(id, on) }
+
+    /** The group traffic takes by default in the running profile: what the connection test reaches. */
+    private val mainGroup: String get() = graph.controller.current?.main ?: RuntimeProfile.PROXY
+
+    /** Checks which everyday services (ChatGPT, YouTube, …) answer through the running connection. */
+    fun checkServices() {
+        if (vpn.value !is VpnState.Connected) return
+        action("services") {
+            serviceResults.value = emptyMap()
+            val found = graph.core.probeServices(mainGroup, SERVICES, SERVICE_TIMEOUT_MS)
+            serviceResults.value = found.associateBy(ServiceCheck::name)
+        }
+    }
 
     /**
      * Tests the running connection the way traffic takes it: a real delay test of the main group
@@ -175,7 +215,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val settings = state.value.settings
             val (delay, exit) = coroutineScope {
                 val exit = async { exitAddress() }
-                graph.core.delayTest(RuntimeProfile.PROXY, settings.testUrl, settings.delayTimeoutMs.toLong()) to exit.await()
+                graph.core.delayTest(mainGroup, settings.testUrl, settings.delayTimeoutMs.toLong()) to exit.await()
             }
             checkResult.value = if (delay.value > 0) {
                 ConnectionCheck.Passed(delay.value, exit)
@@ -190,7 +230,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The exit address through the main group; null (logged) when no trace answered, which the delay still tells apart. */
     private suspend fun exitAddress(): ExitInfo? {
         val body = try {
-            graph.core.probeOutboundIp(RuntimeProfile.PROXY, listOf(TRACE_URL), PROBE_TIMEOUT_MS)
+            graph.core.probeOutboundIp(mainGroup, listOf(TRACE_URL), PROBE_TIMEOUT_MS)
         } catch (error: CoreCallException) {
             Result.failure(error)
         }
@@ -213,16 +253,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun importFile(uri: Uri) = action("import") {
-        val text = withContext(Dispatchers.IO) {
-            getApplication<Application>().contentResolver.openInputStream(uri)?.use(ShareText::readCapped)
-                ?: throw ImportException(text(R.string.error_file))
+        val resolver = getApplication<Application>().contentResolver
+        val (text, name) = withContext(Dispatchers.IO) {
+            val text = resolver.openInputStream(uri)?.use(ShareText::readCapped) ?: throw ImportException(text(R.string.error_file))
+            val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+            text to name?.substringBeforeLast('.')?.trim()?.take(MAX_NAME).orEmpty()
         }
-        importTextNow(text)
+        importTextNow(text, name)
     }
 
-    private suspend fun importTextNow(text: String) {
-        val result = graph.importer.import(text)
-        graph.library.addNodes(result.proxies)
+    /** A Clash profile with its own groups keeps them, as a profile of its own; anything else adds servers. */
+    private suspend fun importTextNow(text: String, name: String = "") {
+        val result = graph.importer.import(text, name)
+        val profile = result.profile
+        if (profile != null) {
+            graph.library.addProfile(name.ifEmpty { text(R.string.profile_default_name) }, result.proxies, profile)
+        } else {
+            graph.library.addNodes(result.proxies)
+        }
         say(
             if (result.skipped.isEmpty()) plural(R.plurals.imported_servers, result.proxies.size)
             else plural(R.plurals.imported_servers_skipped, result.proxies.size, result.skipped.size),
@@ -302,6 +352,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun editSubscription(id: String, name: String, url: String, hours: Int) = launchSaving {
+        // A profile from a file has no link: only its name changes.
+        val local = state.value.subscriptions.firstOrNull { it.id == id }?.isLocal == true
+        if (local) return@launchSaving graph.library.editSubscription(id, name, "", 0)
         SubscriptionFetcher.validate(url)
         graph.library.editSubscription(id, name, url, hours.coerceIn(0, SubscriptionFetcher.MAX_UPDATE_HOURS))
     }
@@ -381,6 +434,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         const val PROBE_TIMEOUT_MS = 8_000L
         const val MAX_LOGS = 1000
         const val MAX_NAME = 64
+        private const val SERVICE_TIMEOUT_MS = 8_000L
+
+        /** The services the check asks the core about, in the order they are shown. */
+        val SERVICES = listOf("google", "youtube", "chatgpt", "gemini", "claude", "github", "netflix", "spotify", "discord", "tiktok")
         private const val MESSAGES = 16
         private const val STOP_MS = 5_000L
 

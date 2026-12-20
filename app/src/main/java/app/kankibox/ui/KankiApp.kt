@@ -45,11 +45,13 @@ import app.kankibox.R
 import app.kankibox.model.Language
 import app.kankibox.ui.components.Backdrop
 import app.kankibox.ui.screens.CustomRulesScreen
+import app.kankibox.ui.screens.GroupsScreen
 import app.kankibox.ui.screens.HomeScreen
 import app.kankibox.ui.screens.LogsScreen
 import app.kankibox.ui.screens.PerAppScreen
 import app.kankibox.ui.screens.ScanScreen
 import app.kankibox.ui.screens.ServersScreen
+import app.kankibox.ui.screens.ServicesScreen
 import app.kankibox.ui.screens.SettingsScreen
 import app.kankibox.ui.screens.SubscriptionsScreen
 import app.kankibox.ui.theme.Kanki
@@ -61,7 +63,17 @@ enum class Tab(val label: Int, val icon: ImageVector) {
 }
 
 /** Screens opened over the tabs; back closes the top one. */
-enum class Page { SUBSCRIPTIONS, PER_APP, SCAN, RULES, LOGS }
+sealed interface Page {
+    data object Subscriptions : Page
+    data object PerApp : Page
+    data object Scan : Page
+    data object Rules : Page
+    data object Logs : Page
+    data object Services : Page
+
+    /** The groups of the Clash profile kept as subscription [subscriptionId]. */
+    data class Groups(val subscriptionId: String) : Page
+}
 
 @Composable
 fun KankiApp(model: MainViewModel, onConnect: () -> Unit, onLanguage: (Language) -> Unit) {
@@ -80,13 +92,15 @@ fun KankiApp(model: MainViewModel, onConnect: () -> Unit, onLanguage: (Language)
         AnimatedContent(targetState = page to tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { (shown, current) ->
             Box(Modifier.fillMaxSize()) {
                 when (shown) {
-                    Page.SUBSCRIPTIONS -> SubscriptionsScreen(model, close)
-                    Page.PER_APP -> PerAppScreen(model, close)
-                    Page.SCAN -> ScanScreen(onResult = { text -> close(); model.importText(text) }, onClose = close)
-                    Page.RULES -> CustomRulesScreen(model, close)
-                    Page.LOGS -> LogsScreen(model, close)
+                    Page.Subscriptions -> SubscriptionsScreen(model, open, close)
+                    Page.PerApp -> PerAppScreen(model, close)
+                    Page.Scan -> ScanScreen(onResult = { text -> close(); model.importText(text) }, onClose = close)
+                    Page.Rules -> CustomRulesScreen(model, close)
+                    Page.Logs -> LogsScreen(model, close)
+                    Page.Services -> ServicesScreen(model, close)
+                    is Page.Groups -> GroupsScreen(model, shown.subscriptionId, close)
                     null -> when (current) {
-                        Tab.HOME -> HomeScreen(model, onConnect, onServers = { tab = Tab.SERVERS })
+                        Tab.HOME -> HomeScreen(model, onConnect, open, onServers = { tab = Tab.SERVERS })
                         Tab.SERVERS -> ServersScreen(model, open)
                         Tab.SETTINGS -> SettingsScreen(model, open, onLanguage)
                     }

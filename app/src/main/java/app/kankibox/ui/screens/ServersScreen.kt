@@ -24,7 +24,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
@@ -73,6 +75,8 @@ import androidx.compose.ui.unit.dp
 import app.kankibox.R
 import app.kankibox.app.Delay
 import app.kankibox.model.Node
+import app.kankibox.model.Subscription
+import app.kankibox.store.choice
 import app.kankibox.ui.Clipboard
 import app.kankibox.ui.MainViewModel
 import app.kankibox.ui.Page
@@ -118,6 +122,8 @@ fun ServersScreen(model: MainViewModel, open: (Page) -> Unit) {
                 Sort.DELAY -> list.sortedBy { (delays[it.id] as? Delay.Ms)?.value ?: Int.MAX_VALUE }
             }
         }
+    val choice = app.choice()
+    val profileShown = app.subscriptions.firstOrNull { it.id == filter }?.takeIf { it.activeProfile != null }
     val testing = "test" in busy
     val dead = app.nodes.count { delays[it.id] == Delay.Timeout || delays[it.id] == Delay.Failed }
     val tested = shown.count { delays[it.id] != null }
@@ -133,7 +139,7 @@ fun ServersScreen(model: MainViewModel, open: (Page) -> Unit) {
             onSearch = { searching = !searching; if (!searching) query = "" },
             onSort = { sort = it },
         ) { close ->
-            MenuItem(R.string.subscriptions) { close(); open(Page.SUBSCRIPTIONS) }
+            MenuItem(R.string.subscriptions) { close(); open(Page.Subscriptions) }
             HorizontalDivider(color = Kanki.Glass)
             MenuItem(R.string.copy_links, enabled = shown.isNotEmpty()) { close(); model.copyLinks(shown.map { it.id }.toSet()) }
             MenuItem(R.string.delete_duplicates, enabled = app.nodes.size > 1) { close(); model.deleteDuplicates() }
@@ -158,8 +164,11 @@ fun ServersScreen(model: MainViewModel, open: (Page) -> Unit) {
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 180.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    profileShown?.let { subscription ->
+                        item(key = "groups") { GroupsEntry(subscription) { open(Page.Groups(subscription.id)) } }
+                    }
                     items(shown, key = { it.id }) { node ->
-                        NodeRow(node, node.id == app.settings.selectedNodeId && !app.settings.autoSelect, delays[node.id], { model.select(node) }, { acting = node })
+                        NodeRow(node, node.id == choice.node?.id, delays[node.id], { model.select(node) }, { acting = node })
                     }
                 }
             }
@@ -251,6 +260,23 @@ private fun NodeRow(node: Node, selected: Boolean, delay: Delay?, onSelect: () -
     }
 }
 
+/** The way into a Clash profile's groups, above its servers. */
+@Composable
+private fun GroupsEntry(subscription: Subscription, onClick: () -> Unit) {
+    val count = subscription.profile?.groups?.size ?: 0
+    GlassCard(Modifier.fillMaxWidth(), onClick = onClick, padding = 0.dp) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.AccountTree, null, tint = Kanki.Violet)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.groups), style = MaterialTheme.typography.titleSmall)
+                Text(pluralStringResource(R.plurals.groups_count, count, count), style = MaterialTheme.typography.bodySmall, color = Kanki.TextDim)
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Kanki.TextFaint)
+        }
+    }
+}
+
 @Composable
 private fun Fab(icon: ImageVector, label: String, busy: Boolean, onClick: () -> Unit) {
     GlassCard(Modifier.size(56.dp), highlight = Kanki.Accent, padding = 0.dp, onClick = if (busy) null else onClick) {
@@ -294,7 +320,7 @@ private fun ImportSheet(model: MainViewModel, open: (Page) -> Unit, onDismiss: (
                         val text = Clipboard.read(context)
                         if (text.isNullOrBlank()) mode = ImportMode.TEXT else { model.importText(text); onDismiss() }
                     }
-                    SheetOption(Icons.Rounded.QrCodeScanner, R.string.import_qr) { onDismiss(); open(Page.SCAN) }
+                    SheetOption(Icons.Rounded.QrCodeScanner, R.string.import_qr) { onDismiss(); open(Page.Scan) }
                     SheetOption(Icons.Rounded.Subscriptions, R.string.import_subscription) { mode = ImportMode.SUBSCRIPTION }
                     SheetOption(Icons.Rounded.Description, R.string.import_file) { pickFile.launch(arrayOf("*/*")) }
                     SheetOption(Icons.Rounded.Edit, R.string.import_text) { mode = ImportMode.TEXT }

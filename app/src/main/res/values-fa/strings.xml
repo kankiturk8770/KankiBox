@@ -208,4 +208,26 @@
         <item quantity="one">%1$d ساب</item>
         <item quantity="other">%1$d ساب</item>
     </plurals>
+    <string name="profile_default_name">پروفایل Clash</string>
+    <string name="profile_local">از فایل</string>
+    <string name="profile_no_route">پروفایلش به این سرور مسیر نمی‌دهد؛ از گروه‌ها انتخابش کنید</string>
+    <string name="groups">گروه‌ها</string>
+    <string name="use_profile">استفاده از گروه‌ها و قوانین آن</string>
+    <string name="use_profile_hint">خاموش: فقط سرورهایش، با مسیریابی کانکی‌باکس</string>
+    <string name="group_select">انتخابی</string>
+    <string name="group_url_test">سریع‌ترین</string>
+    <string name="group_fallback">پشتیبان</string>
+    <string name="group_load_balance">تقسیم بار</string>
+    <string name="services">سرویس‌ها</string>
+    <string name="services_hint">چه چیزهایی با این اتصال کار می‌کند</string>
+    <string name="services_connect">برای بررسی سرویس‌ها وصل شوید.</string>
+    <string name="services_summary">%1$d از %2$d کار می‌کند</string>
+    <string name="service_ok">کار می‌کند</string>
+    <string name="service_partial">محدود</string>
+    <string name="service_blocked">مسدود</string>
+    <string name="service_no_answer">بی‌پاسخ</string>
+    <plurals name="groups_count">
+        <item quantity="one">%1$d گروه</item>
+        <item quantity="other">%1$d گروه</item>
+    </plurals>
 </resources>

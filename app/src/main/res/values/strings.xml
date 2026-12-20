@@ -209,4 +209,36 @@
         <item quantity="one">%1$d subscription</item>
         <item quantity="other">%1$d subscriptions</item>
     </plurals>
+    <string name="profile_default_name">Clash profile</string>
+    <string name="profile_local">From a file</string>
+    <string name="profile_no_route">Its profile does not route to this server; pick it in Groups</string>
+    <string name="groups">Groups</string>
+    <string name="use_profile">Use its groups and rules</string>
+    <string name="use_profile_hint">Off: only its servers, with KankiBox routing</string>
+    <string name="group_select">Select</string>
+    <string name="group_url_test">Fastest</string>
+    <string name="group_fallback">Fallback</string>
+    <string name="group_load_balance">Balance</string>
+    <string name="services">Services</string>
+    <string name="services_hint">What works through this connection</string>
+    <string name="services_connect">Connect to check services.</string>
+    <string name="services_summary">%1$d of %2$d work</string>
+    <string name="service_ok">Works</string>
+    <string name="service_partial">Partly</string>
+    <string name="service_blocked">Blocked</string>
+    <string name="service_no_answer">No answer</string>
+    <string name="service_google" translatable="false">Google</string>
+    <string name="service_youtube" translatable="false">YouTube Premium</string>
+    <string name="service_chatgpt" translatable="false">ChatGPT</string>
+    <string name="service_gemini" translatable="false">Gemini</string>
+    <string name="service_claude" translatable="false">Claude</string>
+    <string name="service_github" translatable="false">GitHub</string>
+    <string name="service_netflix" translatable="false">Netflix</string>
+    <string name="service_spotify" translatable="false">Spotify</string>
+    <string name="service_discord" translatable="false">Discord</string>
+    <string name="service_tiktok" translatable="false">TikTok</string>
+    <plurals name="groups_count">
+        <item quantity="one">%1$d group</item>
+        <item quantity="other">%1$d groups</item>
+    </plurals>
 </resources>

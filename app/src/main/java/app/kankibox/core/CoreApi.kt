@@ -1,6 +1,7 @@
 package app.kankibox.core
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.transformWhile
@@ -12,6 +13,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -41,6 +43,12 @@ data class DelayResult(val proxy: String, val value: Int) {
         const val FAILED = -2
     }
 }
+
+/** A group of the running profile: [now] is its current member (none for load balancing). */
+data class GroupInfo(val name: String, val type: String, val now: String?, val members: List<String>, val hidden: Boolean)
+
+/** One service check: [status] is the core's (`available`, `blocked`, `unsupported-region`, …). */
+data class ServiceCheck(val name: String, val status: String, val region: String)
 
 /** The TUN as the VpnService established it. */
 data class TunSpec(val handle: Long, val mtu: Int, val address: List<String>, val dns: List<String>)
@@ -134,11 +142,14 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
         }
     }
 
-    /** Reads every proxy of a subscription body (Clash YAML, base64 or plain links) saved at [path]. */
-    suspend fun convertSubscription(path: String): List<JsonObject> {
+    /**
+     * Reads the Clash profile saved at [path] as the core reads it: `proxies`, `proxy-groups`,
+     * `rules`, `sub-rules` and the providers, with anchors and merge keys resolved.
+     */
+    suspend fun readConfig(path: String): JsonObject {
         ensureReady()
-        val result = rpc.call("convert.subscription", buildJsonObject { putJsonObject("profile") { put("path", path) } })
-        return result.jsonObject["proxies"]?.jsonArray.orEmpty().mapNotNull { it as? JsonObject }
+        val result = rpc.call("config.read", buildJsonObject { putJsonObject("profile") { put("path", path) } })
+        return result.jsonObject["config"] as? JsonObject ?: throw CoreCallException("config.read", 0, "data", "no config in the answer")
     }
 
     /** Share links of [proxies], one per proxy in order; empty where the core has no link form for it. */
@@ -240,6 +251,52 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
         return if (error.isNullOrEmpty()) Result.success(result["body"]?.jsonPrimitive?.contentOrNull.orEmpty()) else Result.failure(CoreCallException("probe.outboundIp", 0, "probe", error))
     }
 
+    /**
+     * The running profile's groups, `GLOBAL` left out, kept current: the core sends the whole list
+     * first, then each group again whenever its pick or members change.
+     */
+    fun watchGroups(): Flow<Map<String, GroupInfo>> = flow {
+        val groups = mutableMapOf<String, GroupInfo>()
+        rpc.stream("proxy.watch").collect { event ->
+            val body = event as? JsonObject ?: return@collect
+            body["removed"]?.jsonArray.orEmpty().forEach { name -> name.jsonPrimitive.contentOrNull?.let(groups::remove) }
+            body["groups"]?.jsonArray.orEmpty().mapNotNull(::groupInfo).forEach { groups[it.name] = it }
+            emit(groups.toMap())
+        }
+    }
+
+    private fun groupInfo(entry: JsonElement): GroupInfo? {
+        val group = entry as? JsonObject ?: return null
+        val name = group["name"]?.jsonPrimitive?.contentOrNull ?: return null
+        if (name == GLOBAL) return null
+        return GroupInfo(
+            name = name,
+            type = group["type"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase(),
+            now = group["now"]?.jsonPrimitive?.contentOrNull,
+            members = (group["all"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull },
+            hidden = group["hidden"]?.jsonPrimitive?.booleanOrNull == true,
+        )
+    }
+
+    /** Checks which of [names] (`chatgpt`, `youtube`, …) answer through [proxy], at once. */
+    suspend fun probeServices(proxy: String, names: List<String>, timeoutMs: Long): List<ServiceCheck> {
+        ensureReady()
+        val result = rpc.call(
+            "probe.services",
+            buildJsonObject {
+                put("proxy", proxy)
+                put("names", JsonArray(names.map(::JsonPrimitive)))
+                put("timeout", timeoutMs)
+            },
+            timeoutMs = timeoutMs * SERVICE_BUDGET + RPC_SLACK_MS,
+        ).jsonObject
+        return result["items"]?.jsonArray.orEmpty().mapNotNull { entry ->
+            val item = entry as? JsonObject ?: return@mapNotNull null
+            val name = item["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            ServiceCheck(name, item["status"]?.jsonPrimitive?.contentOrNull.orEmpty(), item["region"]?.jsonPrimitive?.contentOrNull.orEmpty())
+        }
+    }
+
     suspend fun releaseMemory() {
         rpc.call("core.releaseMemory")
     }
@@ -250,6 +307,9 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
         private const val APPLY_TIMEOUT_MS = 60_000L
         private const val GEO_TIMEOUT_MS = 180_000L
         private const val RPC_SLACK_MS = 5_000L
+        /** The core gives a service sweep six timeouts in all (`SWEEP_BUDGET_FACTOR`). */
+        private const val SERVICE_BUDGET = 6
+        const val GLOBAL = "GLOBAL"
     }
 }
 

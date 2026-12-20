@@ -9,6 +9,7 @@ import app.kankibox.model.DnsMode
 import app.kankibox.model.Node
 import app.kankibox.model.RoutingMode
 import app.kankibox.model.Settings
+import app.kankibox.store.AppState
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -60,7 +61,7 @@ class RuntimeProfileTest {
         assertTrue("DOMAIN-SUFFIX,ir,DIRECT" in rules)
         assertTrue(rules.none { it.startsWith("GEOIP") || it.startsWith("GEOSITE") })
         assertTrue("IP-CIDR,10.0.0.0/8,DIRECT,no-resolve" in rules)
-        assertEquals(mapOf("PROXY" to "Turkey"), profile.selection(Settings(selectedNodeId = "awg")))
+        assertEquals(mapOf("PROXY" to "Turkey"), profile.selection(AppState(settings = Settings(selectedNodeId = "awg"))))
         val dns = profile.json["dns"]!!.jsonObject
         assertEquals("fake-ip", dns["enhanced-mode"]!!.jsonPrimitive.content)
         assertTrue(dns["nameserver-policy"]!!.jsonObject.containsKey("+.ir"))
@@ -94,7 +95,7 @@ class RuntimeProfileTest {
         assertEquals("*", profile.json["bind-address"]!!.jsonPrimitive.content)
         assertEquals("redir-host", profile.json["dns"]!!.jsonObject["enhanced-mode"]!!.jsonPrimitive.content)
         assertEquals("global", profile.json["mode"]!!.jsonPrimitive.content)
-        assertEquals(mapOf("PROXY" to "AUTO"), profile.selection(settings))
+        assertEquals(mapOf("PROXY" to "AUTO"), profile.selection(AppState(settings = settings)))
         // The check script runs without geo databases, so its copy drops the geo rules only.
         val rulesWithoutGeo = JsonArray(profile.json["rules"]!!.jsonArray.filterNot { it.jsonPrimitive.content.startsWith("GEO") })
         write("everything", JsonObject(profile.json + ("rules" to rulesWithoutGeo)))
@@ -105,7 +106,7 @@ class RuntimeProfileTest {
         val profile = RuntimeProfile.build(Settings(), emptyList(), GeoFiles(false, false))
         val group = profile.json["proxy-groups"]!!.jsonArray.single().jsonObject
         assertEquals(listOf("DIRECT"), group["proxies"]!!.jsonArray.map { it.jsonPrimitive.content })
-        assertFalse(profile.selection(Settings()).isNotEmpty())
+        assertFalse(profile.selection(AppState()).isNotEmpty())
         write("empty", profile)
     }
 }

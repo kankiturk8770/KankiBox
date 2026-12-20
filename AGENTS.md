@@ -100,7 +100,7 @@ Mandatory and non-negotiable for every repo. When rules conflict, priority is:
 ## 12. KANKIBOX-SPECIFIC RULES
 - **One Core:** Every protocol runs in Concord (`scripts/build-core.sh` pins tag and commit). Never add a second core; a missing protocol is added to the importer or upstream.
 - **Import Hardening:** Every imported proxy passes `importer/Hardening.kt`. REALITY always sends `support-x25519mlkem768: true` and a browser fingerprint; UDP-capable protocols get `udp: true`. Without ML-KEM, REALITY servers behind Iranian filtering fail silently.
-- **Parsers Here, Links in the Core:** Share links, base64 subscriptions and Clash YAML are decoded by the core (`convert.decodeLinks` / `convert.subscription`). The app parses only what the core has no reader for: `masque://`, WireGuard/AmneziaWG `.conf`, Xray JSON. Each parser has unit tests with real-shaped samples.
+- **Parsers Here, Links in the Core:** Share links, base64 subscriptions and Clash YAML are decoded by the core (`convert.decodeLinks` / `convert.subscription` / `config.read`). The app parses only what the core has no reader for: `masque://`, WireGuard/AmneziaWG `.conf`, Xray JSON. Each parser has unit tests with real-shaped samples.
 - **No Leaks:** The TUN always routes `0.0.0.0/0` and `::/0` and hijacks all DNS (`0.0.0.0`), even with IPv6 off.
 - **Secrets Stay Local:** Saved servers and settings are sealed with an Android Keystore AES-GCM key; backups are disabled. Never commit real server links, keys, UUIDs or subscription URLs, not even in tests: use documentation ranges (`192.0.2.0/24`, `example.com`) and generated keys.
 - **Attribution:** Commits, workflows, docs and code carry no AI-tool names, trailers or signatures. Authors are the maintainers.

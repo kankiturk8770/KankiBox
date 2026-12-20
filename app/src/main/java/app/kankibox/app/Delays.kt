@@ -34,7 +34,7 @@ sealed interface Delay {
  * once more on a fresh connection before it counts as failed: one lost handshake on a filtered
  * network must not mark a working server dead.
  *
- * While disconnected the core gets the current servers first; while connected it already has them.
+ * While disconnected the core gets every server first; while connected the running profile's are tested.
  */
 class Delays(
     private val core: CoreApi,
@@ -49,11 +49,15 @@ class Delays(
     /** Tests [ids] (all servers when null). A second tap while a test runs waits for it, never doubles it. */
     suspend fun test(ids: Set<String>? = null): String? = lock.withLock {
         val state = store.state.value
-        val wanted = state.nodes.filter { ids == null || it.id in ids }
+        val asked = state.nodes.filter { ids == null || it.id in ids }
+        if (asked.isEmpty()) return null
+        // While connected the running profile is tested; a Clash profile holds only its own servers.
+        val running = controller.current?.takeIf { vpnState.value is VpnState.Connected }
+        val wanted = running?.let { profile -> asked.filter { it.id in profile.nameOf } } ?: asked
         if (wanted.isEmpty()) return null
         results.update { old -> old + wanted.associate { it.id to Delay.Testing } }
         try {
-            val profile = if (vpnState.value is VpnState.Connected) controller.current ?: controller.apply(state) else controller.apply(state)
+            val profile = running ?: controller.applyAll(state)
             val idOf = profile.nameOf.entries.associate { (id, name) -> name to id }
             val names = wanted.mapNotNull { profile.nameOf[it.id] }
             val missed = run(names, idOf, state.settings, last = false)
