@@ -54,7 +54,9 @@ class DelaysTest {
         val api = CoreApi(RpcClient(core), home.path, 34)
         val store = StateStore(File(temp.root, "state.bin"), SoftwareSealer(), Dispatchers.IO)
         val added = Library(store).addNodes(servers.map { name ->
-            Imported(buildJsonObject { put("name", name); put("type", "vless"); put("server", "192.0.2.1"); put("port", 443) })
+            Imported(buildJsonObject { put("name", name); put("type", "vless"); put("server", "192.0.2.1"); put("port", 443)
+                put("uuid", java.util.UUID.nameUUIDFromBytes(name.toByteArray()).toString())
+            })
         })
         Delays(api, CoreController(api, home), store, MutableStateFlow(VpnState.Idle)) to added.associate { it.name to it.id }
     }

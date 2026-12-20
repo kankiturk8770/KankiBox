@@ -62,7 +62,7 @@
     <string name="name">نام</string>
     <string name="name_optional">نام (اختیاری)</string>
     <string name="subscription_url">لینک ساب (https://)</string>
-    <string name="auto_update_hours">به‌روزرسانی خودکار هر … ساعت (۰ = هرگز)</string>
+    <string name="auto_update_hours">به‌روزرسانی خودکار هر … ساعت (0 = هرگز)</string>
     <string name="delete_subscription_body">سرورهایش هم حذف می‌شوند.</string>
 
     <string name="iran_direct">سایت‌های ایرانی مستقیم</string>
@@ -78,13 +78,13 @@
     <string name="dns_real_ip">IP واقعی</string>
     <string name="remote_dns">DNS ریموت</string>
     <string name="direct_dns">DNS مستقیم</string>
-    <string name="invalid_dns">۱ تا ۸ سرور: IP یا آدرس‌های https://، tls://، quic://، udp://</string>
+    <string name="invalid_dns">1 تا 8 سرور: IP یا آدرس‌های https://، tls://، quic://، udp://</string>
 
     <string name="section_connection">اتصال</string>
     <string name="ipv6">IPv6</string>
     <string name="sniffing">تشخیص دامنه (Sniffing)</string>
     <string name="mtu">MTU</string>
-    <string name="invalid_mtu">بین %1$d و %2$d</string>
+    <string name="invalid_mtu">بین %1$s و %2$s</string>
     <string name="per_app">پروکسی برای برنامه‌ها</string>
     <string name="per_app_off">همه برنامه‌ها از VPN</string>
     <string name="per_app_only">فقط برنامه‌های انتخابی</string>
@@ -93,9 +93,9 @@
 
     <string name="section_proxy">پروکسی محلی</string>
     <string name="local_proxy">پروکسی HTTP/SOCKS</string>
-    <string name="local_proxy_hint">روی پورت %1$d هم برای برنامه‌های دیگر</string>
+    <string name="local_proxy_hint">روی پورت %1$s هم برای برنامه‌های دیگر</string>
     <string name="local_proxy_port">پورت پروکسی</string>
-    <string name="invalid_port">پورتی بین ۱۰۲۴ و ۶۵۵۳۵</string>
+    <string name="invalid_port">پورتی بین 1024 و 65535</string>
     <string name="allow_lan">اجازه به شبکه محلی</string>
     <string name="allow_lan_hint">دستگاه‌های دیگر روی وای‌فای تو هم از پروکسی استفاده کنند</string>
 
@@ -103,8 +103,8 @@
     <string name="test_url">آدرس تست</string>
     <string name="invalid_url">یک آدرس http(s)://</string>
     <string name="test_timeout">مهلت</string>
-    <string name="invalid_timeout">بین ۱۰۰۰ و ۳۰۰۰۰ میلی‌ثانیه</string>
-    <string name="ms">%1$d میلی‌ثانیه</string>
+    <string name="invalid_timeout">بین 1000 و 30000 میلی‌ثانیه</string>
+    <string name="ms">%1$s میلی‌ثانیه</string>
 
     <string name="section_geo">پایگاه‌های Geo</string>
     <string name="geoip">GeoIP</string>
@@ -146,9 +146,7 @@
     <string name="status_idle">وصل نیست</string>
     <string name="status_connected">وصل · %1$s</string>
     <string name="status_testing">در حال تست اتصال…</string>
-    <string name="status_exit">%1$d میلی‌ثانیه · خروجی %2$s %3$s</string>
     <string name="status_tap_to_test">برای تست اتصال اینجا بزن</string>
-    <string name="status_testing_server">%1$s · در حال تست…</string>
     <string name="auto_select_menu">انتخاب خودکار سریع‌ترین</string>
     <string name="update_subscriptions">به‌روزرسانی ساب‌ها</string>
     <string name="no_matches">سروری پیدا نشد</string>
@@ -163,7 +161,7 @@
     <string name="log_filter_warn">هشدارها و خطاها</string>
     <string name="log_filter_error">فقط خطاها</string>
     <string name="share_log">اشتراک‌گذاری فایل لاگ</string>
-    <string name="about_version">نسخه %1$s (%2$d)</string>
+    <string name="about_version">نسخه %1$s (%2$s)</string>
     <string name="about_core_title">هسته</string>
     <string name="about_device">دستگاه</string>
     <string name="camera_failed">دوربین باز نشد.</string>
@@ -184,44 +182,48 @@
     <string name="error_save">ذخیره نشد: %1$s</string>
     <string name="error_no_links">این سرورها لینک اشتراک ندارند</string>
     <plurals name="deleted_dead">
-        <item quantity="one">%1$d سرور خراب حذف شد</item>
-        <item quantity="other">%1$d سرور خراب حذف شد</item>
+        <item quantity="one">%1$s سرور خراب حذف شد</item>
+        <item quantity="other">%1$s سرور خراب حذف شد</item>
     </plurals>
     <plurals name="imported_servers">
-        <item quantity="one">%1$d سرور اضافه شد</item>
-        <item quantity="other">%1$d سرور اضافه شد</item>
+        <item quantity="one">%1$s سرور اضافه شد</item>
+        <item quantity="other">%1$s سرور اضافه شد</item>
     </plurals>
     <plurals name="imported_subscription">
-        <item quantity="one">ساب با %1$d سرور اضافه شد</item>
-        <item quantity="other">ساب با %1$d سرور اضافه شد</item>
+        <item quantity="one">ساب با %1$s سرور اضافه شد</item>
+        <item quantity="other">ساب با %1$s سرور اضافه شد</item>
     </plurals>
     <plurals name="updated_subscription">
-        <item quantity="one">به‌روز شد: %1$d سرور</item>
-        <item quantity="other">به‌روز شد: %1$d سرور</item>
+        <item quantity="one">به‌روز شد: %1$s سرور</item>
+        <item quantity="other">به‌روز شد: %1$s سرور</item>
     </plurals>
     <plurals name="servers_count">
-        <item quantity="one">%1$d سرور</item>
-        <item quantity="other">%1$d سرور</item>
+        <item quantity="one">%1$s سرور</item>
+        <item quantity="other">%1$s سرور</item>
     </plurals>
     <plurals name="custom_rules_count">
-        <item quantity="one">%1$d قانون</item>
-        <item quantity="other">%1$d قانون</item>
+        <item quantity="one">%1$s قانون</item>
+        <item quantity="other">%1$s قانون</item>
+    </plurals>
+    <plurals name="already_listed">
+        <item quantity="one">%1$s مورد تکراری بود</item>
+        <item quantity="other">%1$s مورد تکراری بود</item>
     </plurals>
     <plurals name="imported_servers_skipped">
-        <item quantity="one">%1$d سرور اضافه شد؛ %2$d مورد کنار گذاشته شد (%3$s)</item>
-        <item quantity="other">%1$d سرور اضافه شد؛ %2$d مورد کنار گذاشته شد (%3$s)</item>
+        <item quantity="one">%1$s سرور اضافه شد؛ %2$s مورد کنار گذاشته شد (%3$s)</item>
+        <item quantity="other">%1$s سرور اضافه شد؛ %2$s مورد کنار گذاشته شد (%3$s)</item>
     </plurals>
     <plurals name="delete_shown_confirm">
-        <item quantity="one">%1$d سرور نمایش‌داده‌شده حذف شود؟</item>
-        <item quantity="other">%1$d سرور نمایش‌داده‌شده حذف شوند؟</item>
+        <item quantity="one">%1$s سرور نمایش‌داده‌شده حذف شود؟</item>
+        <item quantity="other">%1$s سرور نمایش‌داده‌شده حذف شوند؟</item>
     </plurals>
     <plurals name="deleted_duplicates">
-        <item quantity="one">%1$d سرور تکراری حذف شد</item>
-        <item quantity="other">%1$d سرور تکراری حذف شد</item>
+        <item quantity="one">%1$s سرور تکراری حذف شد</item>
+        <item quantity="other">%1$s سرور تکراری حذف شد</item>
     </plurals>
     <plurals name="copied_links">
-        <item quantity="one">%1$d لینک کپی شد</item>
-        <item quantity="other">%1$d لینک کپی شد</item>
+        <item quantity="one">%1$s لینک کپی شد</item>
+        <item quantity="other">%1$s لینک کپی شد</item>
     </plurals>
     <string name="profile_default_name">پروفایل Clash</string>
     <string name="profile_local">از فایل</string>
@@ -240,8 +242,8 @@
     <string name="service_blocked">مسدود</string>
     <string name="service_no_answer">بی‌پاسخ</string>
     <plurals name="groups_count">
-        <item quantity="one">%1$d گروه</item>
-        <item quantity="other">%1$d گروه</item>
+        <item quantity="one">%1$s گروه</item>
+        <item quantity="other">%1$s گروه</item>
     </plurals>
     <string name="block_ads_hint">دامنه‌های تبلیغاتی و ردیاب مسدود می‌شوند</string>
     <string name="ipv6_hint">خاموش: IPv6 همچنان گرفته می‌شود تا نشت نکند</string>
@@ -252,4 +254,5 @@
     <string name="export_links">کپی لینک این سرورها</string>
     <string name="groups_off">خاموش: سرورهایش به تنهایی کار می‌کنند</string>
     <string name="services_check">بررسی دوباره</string>
+    <string name="last_tested">تست %1$s · %2$s</string>
 </resources>

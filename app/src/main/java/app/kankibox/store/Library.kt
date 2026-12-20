@@ -17,10 +17,18 @@ import java.util.UUID
 class Library(private val store: StateStore, private val now: () -> Long = System::currentTimeMillis) {
     val state get() = store.state
 
+    /**
+     * Adds [imported] to [group], leaving out any that is a server the group already has, or one
+     * the same import lists twice, under whatever name: the same server as [deleteDuplicates] sees
+     * it. Returns the servers added.
+     */
     suspend fun addNodes(imported: List<Imported>, group: String = Node.MANUAL): List<Node> {
         val time = now()
-        val added = imported.map { Node(newId(), it.proxy.text("name").orEmpty(), it.proxy, group, time, it.link) }
+        var added = emptyList<Node>()
         store.update { state ->
+            val seen = state.nodes.filter { it.group == group }.mapTo(HashSet()) { it.proxy - "name" }
+            added = imported.filter { seen.add(it.proxy - "name") }
+                .map { Node(newId(), it.proxy.text("name").orEmpty(), it.proxy, group, time, it.link) }
             val nodes = state.nodes + added
             state.copy(nodes = nodes, settings = state.settings.withValidSelection(nodes))
         }
@@ -117,16 +125,20 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
         store.update { state -> state.copy(settings = transform(state.settings)) }
     }
 
+    /** Adds a subscription named as [Subscription.nameFor] says, under the store's lock so two adds never share a `sub-N`. */
     suspend fun addSubscription(name: String, url: String): Subscription {
-        val subscription = Subscription(newId(), name.trim().ifEmpty { hostOf(url) }, url.trim())
-        store.update { state -> state.copy(subscriptions = state.subscriptions + subscription) }
-        return subscription
+        val id = newId()
+        val state = store.update { state ->
+            val subscription = Subscription(id, Subscription.nameFor(name, url, state.subscriptions.map { it.name }), Subscription.withoutFragment(url))
+            state.copy(subscriptions = state.subscriptions + subscription)
+        }
+        return state.subscriptions.first { it.id == id }
     }
 
     suspend fun editSubscription(id: String, name: String, url: String, autoUpdateHours: Int) {
         store.update { state ->
             state.copy(subscriptions = state.subscriptions.map {
-                if (it.id == id) it.copy(name = name.trim().ifEmpty { it.name }, url = url.trim(), autoUpdateHours = autoUpdateHours) else it
+                if (it.id == id) it.copy(name = name.trim().ifEmpty { it.name }, url = Subscription.withoutFragment(url), autoUpdateHours = autoUpdateHours) else it
             })
         }
     }
@@ -161,7 +173,6 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
                         it
                     } else {
                         it.copy(
-                            name = if (it.name == hostOf(it.url)) fetched.title ?: it.name else it.name,
                             updatedAt = time,
                             lastError = null,
                             usage = fetched.usage ?: it.usage,
@@ -186,5 +197,4 @@ class Library(private val store: StateStore, private val now: () -> Long = Syste
     private fun newId() = UUID.randomUUID().toString()
 
     /** The default name of a subscription: its host. The URL was validated before it got here. */
-    private fun hostOf(url: String): String = url.trim().substringAfter("://").substringBefore('/').substringBefore('?').substringAfterLast('@').ifEmpty { "Subscription" }
 }

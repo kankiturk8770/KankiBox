@@ -28,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.kankibox.R
+import app.kankibox.util.asciiDigits
 
 /** The header over a group of settings, in the accent color. */
 @Composable
@@ -101,7 +102,7 @@ fun EditRow(
         title = { Text(title) },
         text = {
             OutlinedTextField(
-                text, { text = it },
+                text, { text = it.asciiDigits() },
                 Modifier.fillMaxWidth().then(if (multiline) Modifier.heightIn(min = 140.dp) else Modifier),
                 singleLine = !multiline,
                 isError = error != null,

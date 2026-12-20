@@ -28,6 +28,13 @@ sealed interface Delay {
     data object Failed : Delay
 }
 
+/** A core answer as a shown delay: milliseconds, a timeout, or a failure. */
+fun DelayResult.toDelay(): Delay = when {
+    value > 0 -> Delay.Ms(value)
+    value == DelayResult.TIMEOUT -> Delay.Timeout
+    else -> Delay.Failed
+}
+
 /**
  * Real delay tests through each server, the way v2rayNG measures them: a full HTTPS request to the
  * test URL through the server, timed on the second request of a kept-alive connection, so the
@@ -35,7 +42,10 @@ sealed interface Delay {
  * once more on a fresh connection before it counts as failed: one lost handshake on a filtered
  * network must not mark a working server dead.
  *
- * While disconnected the core gets every server first; while connected the running profile's are tested.
+ * While disconnected the core gets every server first. While connected the running profile is
+ * tested, and it holds every server (a Clash profile's others under test-only names no group
+ * reaches). Each test dials its server straight from the core on a protected socket, never
+ * through the running tunnel.
  */
 class Delays(
     private val core: CoreApi,
@@ -47,12 +57,16 @@ class Delays(
     private val results = MutableStateFlow<Map<String, Delay>>(emptyMap())
     val all: StateFlow<Map<String, Delay>> = results.asStateFlow()
 
+    private val times = MutableStateFlow<Map<String, Long>>(emptyMap())
+    /** When each server's shown result came in (wall clock, epoch millis), for "last tested". */
+    val testedAt: StateFlow<Map<String, Long>> = times.asStateFlow()
+
     /** Tests [ids] (all servers when null). A second tap while a test runs waits for it, never doubles it. */
     suspend fun test(ids: Set<String>? = null): String? = lock.withLock {
         val state = store.state.value
         val asked = state.nodes.filter { ids == null || it.id in ids }
         if (asked.isEmpty()) return null
-        // While connected the running profile is tested; a Clash profile holds only its own servers.
+        // While connected the running profile is tested: it names every server, a Clash profile included.
         val running = controller.current?.takeIf { vpnState.value is VpnState.Connected }
         val wanted = running?.let { profile -> asked.filter { it.id in profile.nameOf } } ?: asked
         if (wanted.isEmpty()) return null
@@ -77,7 +91,9 @@ class Delays(
             error.message
         } finally {
             // Anything the core never answered for is a failure, not an endless spinner.
+            val unanswered = results.value.filterValues { it == Delay.Testing }.keys
             results.update { old -> old.mapValues { (_, delay) -> if (delay == Delay.Testing) Delay.Failed else delay } }
+            stamp(unanswered)
         }
     }
 
@@ -91,17 +107,20 @@ class Delays(
             .collect { result ->
                 val id = idOf[result.proxy] ?: return@collect
                 val delay = result.toDelay()
-                if (delay is Delay.Ms || last) results.update { it + (id to delay) }
+                if (delay is Delay.Ms || last) {
+                    results.update { it + (id to delay) }
+                    stamp(setOf(id))
+                }
             }
         // Also a server the stream never reported, when it ended early.
         val now = results.value
         return names.filter { name -> idOf[name]?.let(now::get) == Delay.Testing }
     }
 
-    private fun DelayResult.toDelay(): Delay = when {
-        value > 0 -> Delay.Ms(value)
-        value == DelayResult.TIMEOUT -> Delay.Timeout
-        else -> Delay.Failed
+    private fun stamp(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val now = System.currentTimeMillis()
+        times.update { old -> old + ids.associateWith { now } }
     }
 
     private companion object {

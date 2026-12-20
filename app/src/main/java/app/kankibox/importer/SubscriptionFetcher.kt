@@ -7,7 +7,7 @@ import java.net.URI
 import java.net.URL
 
 /** One downloaded subscription: its body and what its headers said. */
-data class FetchedSubscription(val body: String, val title: String?, val usage: Subscription.Usage?, val updateHours: Int?)
+data class FetchedSubscription(val body: String, val usage: Subscription.Usage?, val updateHours: Int?)
 
 /** Downloads subscription bodies with strict limits: https only, timeouts, a size cap, few redirects. */
 class SubscriptionFetcher(private val userAgent: String) {
@@ -30,7 +30,6 @@ class SubscriptionFetcher(private val userAgent: String) {
                 if (code !in 200..299) throw ImportException("The server answered HTTP $code")
                 return FetchedSubscription(
                     body = readCapped(connection),
-                    title = connection.getHeaderField("profile-title")?.let(::decodeTitle),
                     usage = connection.getHeaderField("subscription-userinfo")?.let(::parseUsage),
                     updateHours = connection.getHeaderField("profile-update-interval")?.trim()?.toIntOrNull()?.takeIf { it in 1..MAX_UPDATE_HOURS },
                 )
@@ -83,17 +82,6 @@ class SubscriptionFetcher(private val userAgent: String) {
             }.toMap()
             if (fields.isEmpty()) return null
             return Subscription.Usage(fields["upload"] ?: 0, fields["download"] ?: 0, fields["total"] ?: 0, fields["expire"] ?: 0)
-        }
-
-        /** Plain text, or `base64:<text>` as some panels send it. */
-        fun decodeTitle(header: String): String? {
-            val value = header.trim()
-            val text = if (value.startsWith("base64:", ignoreCase = true)) {
-                ShareText.decodeBase64(value.substring(7))?.decodeToString() ?: return null
-            } else {
-                value
-            }
-            return text.trim().take(64).ifEmpty { null }
         }
     }
 }

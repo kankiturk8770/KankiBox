@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import app.kankibox.R
 import app.kankibox.app.Delay
 import app.kankibox.app.describeDevice
+import app.kankibox.app.toDelay
 import app.kankibox.app.graph
 import app.kankibox.core.CoreCallException
 import app.kankibox.core.CoreUnavailableException
@@ -32,16 +33,20 @@ import app.kankibox.vpn.VpnControl
 import app.kankibox.vpn.VpnState
 import java.io.IOException
 import java.time.Instant
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -91,6 +96,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val state = graph.store.state
     val vpn: StateFlow<VpnState> = graph.vpnState
     val delays = graph.delays.all
+    val testedAt = graph.delays.testedAt
 
     private val messageQueue = Channel<String>(MESSAGES)
     val messages = messageQueue.receiveAsFlow()
@@ -105,6 +111,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val exitInfo = MutableStateFlow<ExitCheck?>(null)
     val exit: StateFlow<ExitCheck?> = exitInfo.asStateFlow()
+
+    private val link = MutableStateFlow<Delay?>(null)
+    /**
+     * The running connection's delay. It is tested through the main group every [LIVE_MS] only
+     * while connected and while a screen watches it, backing off on failures; one small request
+     * on the core's own connection, so the tunnel's traffic is never held up.
+     */
+    val connectionDelay: StateFlow<Delay?> = link.asStateFlow()
 
     /** The running profile's groups, live while connected and while a screen shows them. */
     val liveGroups: StateFlow<Map<String, GroupInfo>> = vpn.map { it is VpnState.Connected }.distinctUntilChanged()
@@ -126,11 +140,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refreshDueSubscriptions()
         }
         viewModelScope.launch {
-            // A test result belongs to one server's connection.
-            vpn.map { (it as? VpnState.Connected)?.node }.distinctUntilChanged().collect {
+            // A test result belongs to one server's connection; a new connection checks its exit once.
+            vpn.map { (it as? VpnState.Connected)?.node }.distinctUntilChanged().collect { node ->
                 exitInfo.value = null
                 if ("services" !in busy.value) serviceResults.value = emptyMap()
+                if (node != null) action("exit") { checkExit(quiet = true) }
             }
+        }
+        viewModelScope.launch {
+            combine(
+                vpn.map { it is VpnState.Connected }.distinctUntilChanged(),
+                link.subscriptionCount.map { it > 0 }.distinctUntilChanged(),
+                state.map { it.choice() }.distinctUntilChanged(),
+            ) { up, watched, choice -> Triple(up, watched, choice) }
+                .collectLatest { (up, watched, _) ->
+                    if (!up) link.value = null
+                    if (up && watched) watchDelay()
+                }
         }
     }
 
@@ -202,34 +228,69 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * Tests the running connection the way traffic takes it: a real delay test of the main group
      * (v2rayNG's delay: a request on a warm connection) and, at the same time, the exit it left from.
      */
-    fun probeExit() = action("exit") {
-        if (vpn.value !is VpnState.Connected) return@action
+    fun probeExit() = action("exit") { checkExit(quiet = false) }
+
+    /** [probeExit]'s work; [quiet] keeps the automatic check after connecting from showing messages. */
+    private suspend fun checkExit(quiet: Boolean) {
+        if (vpn.value !is VpnState.Connected) return
         exitInfo.value = null
         val settings = state.value.settings
         val (delay, trace) = coroutineScope {
             val trace = async { graph.core.probeOutboundIp(mainGroup, listOf(TRACE_URL), PROBE_TIMEOUT_MS) }
             graph.core.delayTest(mainGroup, settings.testUrl, settings.delayTimeoutMs.toLong()) to trace.await()
         }
+        link.value = delay.toDelay()
         if (delay.value <= 0) {
             val why = text(if (delay.value == DelayResult.TIMEOUT) R.string.delay_timeout else R.string.delay_failed)
             AppLog.w("ui: connection test through $mainGroup: $why")
-            return@action say(text(R.string.connection_failed, why))
+            if (!quiet) say(text(R.string.connection_failed, why))
+            return
         }
         trace.fold(
             onSuccess = { body ->
                 val exit = parseTrace(body)
                 if (exit == null) {
                     AppLog.w("ui: connection test answered without an exit address")
-                    return@fold say(text(R.string.exit_unknown))
+                    if (!quiet) say(text(R.string.exit_unknown))
+                    return@fold
                 }
                 AppLog.i("ui: connection test ok in ${delay.value} ms, exit country ${exit.country.ifEmpty { "unknown" }}")
                 exitInfo.value = ExitCheck(exit, delay.value.toLong())
             },
             onFailure = { error ->
                 AppLog.w("ui: connection test: exit address", error)
-                say(text(R.string.exit_failed, error.message.orEmpty()))
+                if (!quiet) say(text(R.string.exit_failed, error.message.orEmpty()))
             },
         )
+    }
+
+    /**
+     * Tests the connection's delay until cancelled: every [LIVE_MS] while it answers, then less and
+     * less often (up to [LIVE_MAX_MS]) while it does not, with jitter so tests never line up. Only
+     * a change between answering and not is logged.
+     */
+    private suspend fun watchDelay() {
+        var wait = LIVE_MS
+        var answering = true
+        while (true) {
+            val settings = state.value.settings
+            val result = try {
+                graph.core.delayTest(mainGroup, settings.testUrl, settings.delayTimeoutMs.toLong()).toDelay()
+            } catch (error: CoreCallException) {
+                if (answering) AppLog.w("ui: live delay test failed in the core", error)
+                Delay.Failed
+            } catch (error: CoreUnavailableException) {
+                if (answering) AppLog.w("ui: live delay test: the core is not running", error)
+                Delay.Failed
+            }
+            link.value = result
+            val ok = result is Delay.Ms
+            if (answering && !ok) AppLog.w("ui: live delay through $mainGroup: no answer, testing less often")
+            if (!answering && ok) AppLog.i("ui: live delay through $mainGroup answers again")
+            answering = ok
+            wait = if (ok) LIVE_MS else (wait * 2).coerceAtMost(LIVE_MAX_MS)
+            delay(wait + Random.nextLong(LIVE_JITTER_MS))
+        }
     }
 
     /** Checks which everyday services (ChatGPT, YouTube, …) answer through the running connection. */
@@ -303,15 +364,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun importTextNow(text: String, name: String = "") {
         val result = graph.importer.import(text, name)
         val profile = result.profile
-        if (profile != null) {
+        val added = if (profile != null) {
             graph.library.addProfile(name.ifEmpty { text(R.string.profile_default_name) }, result.proxies, profile)
+            result.proxies.size
         } else {
-            graph.library.addNodes(result.proxies)
+            graph.library.addNodes(result.proxies).size
         }
-        say(
-            if (result.skipped.isEmpty()) plural(R.plurals.imported_servers, result.proxies.size)
-            else plural(R.plurals.imported_servers_skipped, result.proxies.size, result.skipped.size, result.skipped.first()),
-        )
+        val message = if (result.skipped.isEmpty()) plural(R.plurals.imported_servers, added)
+        else plural(R.plurals.imported_servers_skipped, added, result.skipped.size, result.skipped.first())
+        val repeated = result.proxies.size - added
+        say(if (repeated == 0) message else message + " · " + plural(R.plurals.already_listed, repeated))
     }
 
     fun rename(node: Node, name: String) = launchSaving {
@@ -468,6 +530,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private const val MESSAGES = 16
         private const val STOP_MS = 5_000L
         private const val SERVICE_TIMEOUT_MS = 8_000L
+        private const val LIVE_MS = 15_000L
+        private const val LIVE_MAX_MS = 120_000L
+        private const val LIVE_JITTER_MS = 2_000L
 
         /** The services the check asks the core about, in the order the page lists them. */
         val SERVICES = listOf("google", "youtube", "chatgpt", "gemini", "claude", "github", "netflix", "spotify", "discord", "tiktok")

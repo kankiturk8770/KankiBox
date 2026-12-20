@@ -1,5 +1,6 @@
 package app.kankibox.model
 
+import java.net.URLDecoder
 import kotlinx.serialization.Serializable
 
 /**
@@ -33,5 +34,35 @@ data class Subscription(
 
     companion object {
         const val DEFAULT_UPDATE_HOURS = 12
+        const val MAX_NAME = 64
+        private val AUTO_NAME = Regex("sub-(\\d{1,6})")
+
+        /**
+         * A new subscription's name: the one given; else the link's `#name`; else `sub-N`, one past
+         * the highest `sub-N` already in [existing].
+         */
+        fun nameFor(given: String, url: String, existing: Collection<String>): String {
+            clean(given)?.let { return it }
+            fragmentName(url)?.let { return it }
+            val next = existing.mapNotNull { AUTO_NAME.matchEntire(it)?.groupValues?.get(1)?.toInt() }.maxOrNull()?.plus(1) ?: 1
+            return "sub-$next"
+        }
+
+        /** The percent-decoded `#name` at the end of a link, when it has one. */
+        fun fragmentName(url: String): String? {
+            val raw = url.trim().substringAfter('#', "")
+            if (raw.isBlank()) return null
+            val decoded = try {
+                URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
+            } catch (_: IllegalArgumentException) {
+                raw // A stray `%` is part of the name.
+            }
+            return clean(decoded)
+        }
+
+        /** The link as fetched: a `#name` names the subscription and is never part of the request. */
+        fun withoutFragment(url: String): String = url.trim().substringBefore('#')
+
+        private fun clean(name: String): String? = name.filterNot(Char::isISOControl).trim().take(MAX_NAME).ifEmpty { null }
     }
 }
