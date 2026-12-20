@@ -64,6 +64,7 @@ import app.kankibox.ui.components.PingBadge
 import app.kankibox.ui.components.QrImage
 import app.kankibox.ui.components.ltr
 import app.kankibox.ui.theme.kanki
+import app.kankibox.util.Redact
 import app.kankibox.util.formatDateTime
 
 /** The protocol as people know it: VLESS, HY2, AWG… */
@@ -99,24 +100,6 @@ val Node.tags: List<String>
     }
 
 private val TRANSPORT_LABELS = mapOf("grpc" to "gRPC", "httpupgrade" to "HTTPUpgrade")
-
-/**
- * The server address with its middle hidden, so a screenshot of the list does not give the server
- * away: `203.*.*.45:443`, `sub***.com:443`.
- */
-fun maskedAddress(server: String, port: Int): String {
-    val octets = server.split('.')
-    val host = when {
-        octets.size == 4 && octets.all { part -> part.isNotEmpty() && part.all(Char::isDigit) } -> "${octets[0]}.*.*.${octets[3]}"
-        server.length <= MASK_MIN -> server
-        else -> server.take(MASK_HEAD) + "***" + server.takeLast(MASK_TAIL)
-    }
-    return if (':' in server && octets.size != 4) "[$host]:$port" else "$host:$port"
-}
-
-private const val MASK_MIN = 8
-private const val MASK_HEAD = 3
-private const val MASK_TAIL = 4
 
 /**
  * One server as a card. At the start: its name, badges for what it is and its hidden address. At
@@ -159,7 +142,7 @@ fun ServerRow(
                 if (badge != null) Pill(badge, accent = false, outlined = true)
             }
             Text(
-                ltr(maskedAddress(node.server, node.port)),
+                ltr(Redact.address(node.server, node.port)),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,

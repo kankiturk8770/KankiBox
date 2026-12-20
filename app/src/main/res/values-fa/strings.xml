@@ -159,7 +159,7 @@
     <string name="log_filter_info">اطلاعات و بالاتر</string>
     <string name="log_filter_warn">هشدارها و خطاها</string>
     <string name="log_filter_error">فقط خطاها</string>
-    <string name="share_log">اشتراک‌گذاری فایل لاگ</string>
+    <string name="share_diagnostics">اشتراک گزارش عیب‌یابی</string>
     <string name="about_version">نسخه %1$s (%2$s)</string>
     <string name="about_core_title">هسته</string>
     <string name="about_device">دستگاه</string>
