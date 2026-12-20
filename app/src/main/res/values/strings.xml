@@ -35,7 +35,6 @@
     <string name="share_qr">Show QR code</string>
     <string name="copy_link">Copy link</string>
     <string name="share">Share</string>
-    <string name="rename">Rename</string>
     <string name="delete">Delete</string>
     <string name="delete_confirm">Delete “%1$s”?</string>
     <string name="delete_dead">Remove failed servers</string>
@@ -268,4 +267,71 @@
     <string name="last_tested">Tested %1$s · %2$s</string>
     <string name="unit_ms" translatable="false">ms</string>
     <string name="unit_s" translatable="false">s</string>
+    <string name="add_manually">Add manually</string>
+    <string name="add_server_title">Add a server</string>
+    <string name="family_popular">Popular</string>
+    <string name="family_tunnel">VPN tunnels</string>
+    <string name="family_other">More protocols</string>
+    <string name="editor_new">New %1$s</string>
+    <string name="editor_edit">Edit server</string>
+    <string name="editor_json">Edit as JSON</string>
+    <string name="editor_form">Edit as form</string>
+    <string name="editor_json_note">Every option of this server, with the keys the core reads (Clash / mihomo).</string>
+    <string name="editor_json_invalid">This is not a JSON object with a \"type\"</string>
+    <string name="editor_fix">Fix the marked fields first</string>
+    <string name="section_server">Server</string>
+    <string name="section_transport">Transport</string>
+    <string name="section_security">Security</string>
+    <string name="section_options">Options</string>
+    <string name="choice_default">Default</string>
+    <string name="error_required">Required</string>
+    <string name="error_number">A whole number</string>
+    <string name="error_port">1 to 65535</string>
+    <string name="error_bytes">Numbers 0 to 255, separated by commas</string>
+    <string name="error_one_of">Set this or %1$s</string>
+    <string name="saved">Saved</string>
+    <string name="show_secret">Show</string>
+    <string name="hide_secret">Hide</string>
+    <string name="field_server">Address</string>
+    <string name="field_port">Port</string>
+    <string name="field_ports">Port range</string>
+    <string name="field_password">Password</string>
+    <string name="field_username">Username</string>
+    <string name="field_cipher">Encryption</string>
+    <string name="field_network">Transport</string>
+    <string name="field_fingerprint">Fingerprint (uTLS)</string>
+    <string name="field_insecure">Allow insecure</string>
+    <string name="field_reality_key">REALITY public key</string>
+    <string name="field_reality_short_id">REALITY short ID</string>
+    <string name="field_path">Path</string>
+    <string name="field_host">Host</string>
+    <string name="field_grpc_service">gRPC service name</string>
+    <string name="field_mode">Mode</string>
+    <string name="field_udp">UDP relay</string>
+    <string name="field_up">Upload speed</string>
+    <string name="field_down">Download speed</string>
+    <string name="field_obfs">Obfuscation</string>
+    <string name="field_obfs_password">Obfuscation password</string>
+    <string name="field_private_key">Private key</string>
+    <string name="field_public_key">Peer public key</string>
+    <string name="field_psk">Pre-shared key</string>
+    <string name="field_ip">Tunnel IPv4</string>
+    <string name="field_ipv6">Tunnel IPv6</string>
+    <string name="field_keepalive">Keepalive (seconds)</string>
+    <string name="field_remote_dns">Resolve DNS in the tunnel</string>
+    <string name="field_dns">DNS servers</string>
+    <string name="field_congestion">Congestion control</string>
+    <string name="field_plugin">Plugin</string>
+    <string name="field_protocol">Protocol</string>
+    <string name="field_version">Version</string>
+    <string name="field_token">Token</string>
+    <string name="field_udp_relay_mode">UDP relay mode</string>
+    <string name="field_packet_encoding">Packet encoding</string>
+    <string name="field_uuid" translatable="false">UUID</string>
+    <string name="field_flow" translatable="false">Flow</string>
+    <string name="field_tls" translatable="false">TLS</string>
+    <string name="field_sni" translatable="false">SNI</string>
+    <string name="field_alpn" translatable="false">ALPN</string>
+    <string name="field_mtu" translatable="false">MTU</string>
+    <string name="field_reserved" translatable="false">Reserved</string>
 </resources>

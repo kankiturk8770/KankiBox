@@ -238,6 +238,17 @@ class LibraryTest {
     }
 
     @Test
+    fun `an edited server drops the share link it no longer matches, a rename keeps it`() = runBlocking {
+        val library = Library(store())
+        val node = library.addNodes(listOf(Imported(proxy("A"), "vless://a"))).single()
+        library.updateNode(node.id, "Home", node.proxy)
+        assertEquals("vless://a", library.state.value.nodes.single().link)
+        library.updateNode(node.id, "Home", proxy("A", port = 8443))
+        assertNull(library.state.value.nodes.single().link)
+        assertEquals("Home", library.state.value.nodes.single().name)
+    }
+
+    @Test
     fun `selecting an id that does not exist changes nothing`() = runBlocking {
         val library = Library(store())
         val node = library.addNodes(listOf(Imported(proxy("A")))).single()

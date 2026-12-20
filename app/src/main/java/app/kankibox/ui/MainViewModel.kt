@@ -19,6 +19,7 @@ import app.kankibox.core.ServiceCheck
 import app.kankibox.core.Traffic
 import app.kankibox.core.resubscribing
 import app.kankibox.importer.ImportException
+import app.kankibox.importer.Imported
 import app.kankibox.importer.ShareText
 import app.kankibox.importer.SubscriptionFetcher
 import app.kankibox.model.Node
@@ -376,9 +377,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         say(if (repeated == 0) message else message + " · " + plural(R.plurals.already_listed, repeated))
     }
 
-    fun rename(node: Node, name: String) = launchSaving {
+    /**
+     * Saves a server from the editor page: [id] null adds it. The core checks it first, so nothing
+     * it cannot run is stored, and [onSaved] runs once it is. A Clash profile's server keeps its
+     * own name in the proxy, which the profile's groups and rules go by; only the name shown changes.
+     */
+    fun saveServer(id: String?, name: String, proxy: JsonObject, onSaved: () -> Unit) = action(SAVE_SERVER) {
         val clean = name.trim().take(MAX_NAME)
-        if (clean.isNotEmpty()) graph.library.updateNode(node.id, clean, node.proxy)
+        val existing = id?.let { key -> state.value.nodes.firstOrNull { it.id == key } }
+        val inProfile = existing != null && state.value.subscriptions.any { it.id == existing.group && it.profile != null }
+        val named = when {
+            inProfile -> existing?.proxy?.get("name")?.let { JsonObject(proxy + ("name" to it)) } ?: proxy
+            clean.isNotEmpty() -> JsonObject(proxy + ("name" to JsonPrimitive(clean)))
+            else -> JsonObject(proxy - "name")
+        }
+        val prepared = graph.importer.prepare(named)
+        if (existing == null) {
+            if (graph.library.addNodes(listOf(Imported(prepared))).isEmpty()) return@action say(plural(R.plurals.already_listed, 1))
+        } else {
+            graph.library.updateNode(existing.id, clean.ifEmpty { existing.name }, prepared)
+            if (prepared != existing.proxy) graph.delays.forget(setOf(existing.id))
+        }
+        say(text(R.string.saved))
+        onSaved()
     }
 
     fun delete(ids: Set<String>) = launchSaving { graph.library.deleteNodes(ids) }
@@ -524,6 +545,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val DEEP_LINK_SCHEME = "kankibox"
+        const val SAVE_SERVER = "save-server"
         const val TRACE_URL = "https://www.cloudflare.com/cdn-cgi/trace"
         const val PROBE_TIMEOUT_MS = 8_000L
         const val MAX_NAME = 64

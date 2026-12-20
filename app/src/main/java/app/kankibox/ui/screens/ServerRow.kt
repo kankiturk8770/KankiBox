@@ -279,16 +279,6 @@ fun ServerDialogs(model: MainViewModel, request: ServerRequest?, onDone: () -> U
             text = { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QrImage(request.text) } },
             confirmButton = { TextButton(onDone) { Text(stringResource(R.string.close)) } },
         )
-        is ServerRequest.Rename -> {
-            var name by remember(request.node.id) { mutableStateOf(request.node.name) }
-            AlertDialog(
-                onDone,
-                title = { Text(stringResource(R.string.rename)) },
-                text = { OutlinedTextField(name, { name = it.take(MainViewModel.MAX_NAME) }, singleLine = true) },
-                confirmButton = { TextButton({ model.rename(request.node, name); onDone() }, enabled = name.isNotBlank()) { Text(stringResource(R.string.save)) } },
-                dismissButton = { TextButton(onDone) { Text(stringResource(R.string.cancel)) } },
-            )
-        }
         is ServerRequest.Delete -> AlertDialog(
             onDone,
             title = { Text(stringResource(R.string.delete_confirm, request.node.name)) },
@@ -323,7 +313,6 @@ sealed interface ServerRequest {
 
     /** [text] is what the code holds: the server's share link. */
     data class Qr(override val node: Node, val text: String) : ServerRequest
-    data class Rename(override val node: Node) : ServerRequest
     data class Delete(override val node: Node) : ServerRequest
 }
 

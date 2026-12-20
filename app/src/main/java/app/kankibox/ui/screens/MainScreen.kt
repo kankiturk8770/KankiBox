@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DrawerValue
@@ -109,7 +110,7 @@ private data class Group(val id: String?, val name: String)
 /** The main screen: drawer, top bar, a tab per subscription, the server list and the status bar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(model: MainViewModel, open: (Page) -> Unit, openGroups: (String) -> Unit, onConnect: () -> Unit) {
+fun MainScreen(model: MainViewModel, open: (Page) -> Unit, openGroups: (String) -> Unit, openEditor: (String) -> Unit, onConnect: () -> Unit) {
     val app by model.state.collectAsState()
     val vpn by model.vpn.collectAsState()
     val delays by model.delays.collectAsState()
@@ -146,6 +147,7 @@ fun MainScreen(model: MainViewModel, open: (Page) -> Unit, openGroups: (String) 
         file = { pickFile.launch(arrayOf("*/*")) },
         subscription = { dialog = MainDialog.SUBSCRIPTION },
         text = { dialog = MainDialog.TEXT },
+        manual = { open(Page.ADD_SERVER) },
     )
 
     ModalNavigationDrawer(
@@ -243,7 +245,7 @@ fun MainScreen(model: MainViewModel, open: (Page) -> Unit, openGroups: (String) 
                                 onSelect = model::select,
                                 onTest = { model.test(setOf(it.id)) },
                                 onShare = { node, action -> share(context, model, node, action) { text -> request = ServerRequest.Qr(node, text) } },
-                                onEdit = { request = ServerRequest.Rename(it) },
+                                onEdit = { openEditor(EditorTarget.of(it)) },
                                 onDelete = { request = ServerRequest.Delete(it) },
                             )
                         }
@@ -385,13 +387,14 @@ private fun GroupsRow(profile: Subscription, onClick: () -> Unit) {
     )
 }
 
-/** Every way in: clipboard, QR, file, subscription link, or typed text. */
+/** Every way in: clipboard, QR, file, subscription link, typed text, or a server filled in by hand. */
 private class ImportActions(
     val clipboard: () -> Unit,
     val qr: () -> Unit,
     val file: () -> Unit,
     val subscription: () -> Unit,
     val text: () -> Unit,
+    val manual: () -> Unit,
 )
 
 @Composable
@@ -405,6 +408,8 @@ private fun AddMenu(actions: ImportActions) {
             MenuItem(Icons.Rounded.Description, R.string.import_file) { open = false; actions.file() }
             MenuItem(Icons.Rounded.Subscriptions, R.string.import_subscription) { open = false; actions.subscription() }
             MenuItem(Icons.Rounded.EditNote, R.string.import_text) { open = false; actions.text() }
+            HorizontalDivider()
+            MenuItem(Icons.Rounded.Tune, R.string.add_manually) { open = false; actions.manual() }
         }
     }
 }
@@ -467,6 +472,7 @@ private fun EmptyServers(actions: ImportActions) {
         EmptyAction(Icons.Rounded.ContentPaste, R.string.import_clipboard, actions.clipboard)
         EmptyAction(Icons.Rounded.QrCodeScanner, R.string.import_qr, actions.qr)
         EmptyAction(Icons.Rounded.Subscriptions, R.string.import_subscription, actions.subscription)
+        EmptyAction(Icons.Rounded.Tune, R.string.add_manually, actions.manual)
     }
 }
 

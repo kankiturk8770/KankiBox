@@ -37,19 +37,22 @@ import androidx.compose.ui.unit.dp
 import app.kankibox.R
 import app.kankibox.model.Language
 import app.kankibox.ui.screens.AboutScreen
+import app.kankibox.ui.screens.AddServerScreen
 import app.kankibox.ui.screens.CustomRulesScreen
+import app.kankibox.ui.screens.EditorTarget
 import app.kankibox.ui.screens.GroupsScreen
 import app.kankibox.ui.screens.LogsScreen
 import app.kankibox.ui.screens.MainScreen
 import app.kankibox.ui.screens.PerAppScreen
 import app.kankibox.ui.screens.ScanScreen
+import app.kankibox.ui.screens.ServerEditorScreen
 import app.kankibox.ui.screens.ServicesScreen
 import app.kankibox.ui.screens.SettingsScreen
 import app.kankibox.ui.screens.SubscriptionsScreen
 import app.kankibox.ui.theme.ThemeMode
 
 /** Pages opened over the server list; back closes the top one. */
-enum class Page { SUBSCRIPTIONS, PER_APP, SCAN, RULES, SETTINGS, LOGS, ABOUT, GROUPS, SERVICES }
+enum class Page { SUBSCRIPTIONS, PER_APP, SCAN, RULES, SETTINGS, LOGS, ABOUT, GROUPS, SERVICES, ADD_SERVER, EDITOR }
 
 /** The theme and language, kept outside the sealed state; changing them is the activity's job. */
 class UiChoices(val theme: ThemeMode, val onTheme: (ThemeMode) -> Unit, val language: Language, val onLanguage: (Language) -> Unit)
@@ -64,6 +67,8 @@ fun KankiApp(model: MainViewModel, onConnect: () -> Unit, ui: UiChoices) {
     val pages = rememberSaveable(saver = PageStackSaver) { mutableStateListOf() }
     // Whose groups the GROUPS page shows: a subscription that came with a Clash profile.
     var groupsOf by rememberSaveable { mutableStateOf<String?>(null) }
+    // What the EDITOR page edits: `type:<type>` for a new server, `node:<id>` for a saved one.
+    var editorOf by rememberSaveable { mutableStateOf("") }
     // Each screen keeps its state (tab, search, scroll) while a page is open over it; a closed
     // page forgets its own, so it opens fresh next time.
     val states = rememberSaveableStateHolder()
@@ -76,6 +81,12 @@ fun KankiApp(model: MainViewModel, onConnect: () -> Unit, ui: UiChoices) {
         groupsOf = id
         open(Page.GROUPS)
     }
+    // A protocol picked on the add page opens its form in place of that page.
+    val openEditor: (String) -> Unit = { target ->
+        if (pages.lastOrNull() == Page.EDITOR || pages.lastOrNull() == Page.ADD_SERVER) close()
+        editorOf = target
+        open(Page.EDITOR)
+    }
     BackHandler(enabled = pages.isNotEmpty(), onBack = close)
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -83,7 +94,7 @@ fun KankiApp(model: MainViewModel, onConnect: () -> Unit, ui: UiChoices) {
             val page = pages.lastOrNull()
             AnimatedContent(targetState = page, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "page") { shown ->
                 states.SaveableStateProvider(shown?.name ?: MAIN) {
-                    Screen(shown, model, ui, Navigation(open, openGroups, close, groupsOf), onConnect)
+                    Screen(shown, model, ui, Navigation(open, openGroups, openEditor, close, groupsOf, editorOf), onConnect)
                 }
             }
             // Above the status bar on the server list, at the bottom elsewhere.
@@ -95,15 +106,25 @@ fun KankiApp(model: MainViewModel, onConnect: () -> Unit, ui: UiChoices) {
 
 private const val MAIN = "main"
 
-/** How a screen moves: open a page, open a profile's groups, go back; [groupsOf] is whose groups GROUPS shows. */
-private class Navigation(val open: (Page) -> Unit, val openGroups: (String) -> Unit, val close: () -> Unit, val groupsOf: String?)
+/**
+ * How a screen moves: open a page, a profile's groups or the server editor, go back; [groupsOf] is
+ * whose groups GROUPS shows, [editorOf] what EDITOR edits.
+ */
+private class Navigation(
+    val open: (Page) -> Unit,
+    val openGroups: (String) -> Unit,
+    val openEditor: (String) -> Unit,
+    val close: () -> Unit,
+    val groupsOf: String?,
+    val editorOf: String,
+)
 
 @Composable
 private fun Screen(page: Page?, model: MainViewModel, ui: UiChoices, nav: Navigation, onConnect: () -> Unit) {
     val open = nav.open
     val close = nav.close
     when (page) {
-        null -> MainScreen(model, open, nav.openGroups, onConnect)
+        null -> MainScreen(model, open, nav.openGroups, nav.openEditor, onConnect)
         Page.SUBSCRIPTIONS -> SubscriptionsScreen(model, nav.openGroups, close)
         Page.PER_APP -> PerAppScreen(model, close)
         Page.SCAN -> ScanScreen(onResult = { text -> close(); model.importText(text) }, onClose = close)
@@ -113,6 +134,8 @@ private fun Screen(page: Page?, model: MainViewModel, ui: UiChoices, nav: Naviga
         Page.ABOUT -> AboutScreen(close)
         Page.GROUPS -> GroupsScreen(model, nav.groupsOf, close)
         Page.SERVICES -> ServicesScreen(model, close)
+        Page.ADD_SERVER -> AddServerScreen(onPick = { type -> nav.openEditor(EditorTarget.new(type)) }, onBack = close)
+        Page.EDITOR -> ServerEditorScreen(model, nav.editorOf, close)
     }
 }
 
