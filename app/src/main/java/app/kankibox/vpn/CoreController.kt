@@ -26,8 +26,8 @@ class CoreController(private val core: CoreApi, private val home: File) {
     suspend fun apply(state: AppState): RuntimeProfile = lock.withLock { install(state, state.activeProfile()) }
 
     /**
-     * Every server in KankiBox's own shape, whatever is selected: what a delay test needs while
-     * nothing runs, since a Clash profile carries only its own servers.
+     * Every server in KankiBox's own shape, whatever is selected: what a delay test applies while
+     * nothing runs, so no Clash profile's rules or groups are loaded just to time servers.
      */
     suspend fun applyAll(state: AppState): RuntimeProfile = lock.withLock { install(state, null) }
 

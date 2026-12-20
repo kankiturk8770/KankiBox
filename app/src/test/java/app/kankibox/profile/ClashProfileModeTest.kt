@@ -114,11 +114,12 @@ class ClashProfileModeTest {
         assertEquals("🚀 Proxy", built.main)
         assertEquals("sub", built.profileId)
 
-        // Only the profile's servers, under their names as written; the chain names its server.
+        // The profile's servers under their names as written (the chain names its server), then
+        // every other server under a test-only name, so it can be tested while this profile runs.
         val proxies = built.json["proxies"]!!.jsonArray.map { it.jsonObject }
-        assertEquals(listOf("DE 1", "NL 1"), proxies.map { it["name"]!!.jsonPrimitive.content })
+        assertEquals(listOf("DE 1", "NL 1", "kankibox-test · Home"), proxies.map { it["name"]!!.jsonPrimitive.content })
         assertEquals("DE 1", proxies[1]["dialer-proxy"]!!.jsonPrimitive.content)
-        assertEquals(mapOf("de" to "DE 1", "nl" to "NL 1"), built.nameOf)
+        assertEquals(mapOf("de" to "DE 1", "nl" to "NL 1", "manual" to "kankibox-test · Home"), built.nameOf)
 
         val groups = built.json["proxy-groups"]!!.jsonArray.associate { it.jsonObject["name"]!!.jsonPrimitive.content to it.jsonObject }
         fun members(name: String) = groups.getValue(name)["proxies"]!!.jsonArray.map { it.jsonPrimitive.content }
@@ -126,6 +127,8 @@ class ClashProfileModeTest {
         assertEquals(listOf("🇩🇪 Manual"), members("📺 Stream"))
         assertEquals("a group with nothing left rejects, never goes direct", listOf("REJECT"), members("🗑 Empty"))
         assertEquals("global mode goes through the main group, not the core's DIRECT-first GLOBAL", listOf("🚀 Proxy"), members("GLOBAL"))
+        assertTrue("no group names a test-only server", groups.values.none { RuntimeProfile.TEST_PREFIX in it.toString() })
+        assertTrue("no rule names a test-only server", rules(built).none { RuntimeProfile.TEST_PREFIX in it })
 
         val rules = rules(built)
         assertEquals("GEOSITE,category-ads-all,REJECT", rules[0])
@@ -140,6 +143,31 @@ class ClashProfileModeTest {
         assertTrue(built.json["rule-providers"]!!.jsonObject.containsKey("ads"))
         assertTrue(built.dropped.isNotEmpty())
         write("clash-profile", built)
+    }
+
+    @Test
+    fun `a group taking every server leaves the test-only ones out`() {
+        // A group that only takes providers still lists a server: the core needs `use` or `proxies`.
+        fun includes(key: String, vararg members: String, extra: JsonObject.() -> JsonObject = { this }) =
+            group("♻️ All $key", "url-test", *members) {
+                JsonObject((if (members.isEmpty()) this - "proxies" else this) + (key to JsonPrimitive(true))).extra()
+            }
+        val wide = profile.copy(
+            groups = profile.groups + listOf(
+                includes("include-all"),
+                includes("include-all-proxies") { JsonObject(this + ("exclude-filter" to JsonPrimitive("(?i)expired"))) },
+                includes("include-all-providers", "DE 1"),
+            ),
+        )
+        val state = AppState(nodes = nodes, subscriptions = listOf(subscription.copy(profile = wide)), settings = Settings(selectedNodeId = "de"))
+        val built = RuntimeProfile.build(state.settings, nodes, GeoFiles(false, false), state.activeProfile())
+        val groups = built.json["proxy-groups"]!!.jsonArray.associate { it.jsonObject["name"]!!.jsonPrimitive.content to it.jsonObject }
+        fun excluded(name: String) = groups.getValue(name)["exclude-filter"]?.jsonPrimitive?.content
+        assertEquals("^kankibox-test · ", excluded("♻️ All include-all"))
+        assertEquals("(?i)expired`^kankibox-test · ", excluded("♻️ All include-all-proxies"))
+        assertNull("providers never hold test-only servers", excluded("♻️ All include-all-providers"))
+        assertNull(excluded("♻️ Auto"))
+        write("clash-profile-include-all", built)
     }
 
     @Test

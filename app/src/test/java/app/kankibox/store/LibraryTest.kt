@@ -22,6 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.UUID
 
 class LibraryTest {
     @get:Rule val temp = TemporaryFolder()
@@ -29,8 +30,10 @@ class LibraryTest {
 
     private fun store(file: File = File(temp.root, "state.bin")) = StateStore(file, sealer, Dispatchers.IO)
 
-    private fun proxy(name: String, server: String = "203.0.113.1", port: Int = 443): JsonObject = buildJsonObject {
+    /** A server of its own per [name] (its own key), unless [key] makes it another's twin. */
+    private fun proxy(name: String, server: String = "203.0.113.1", port: Int = 443, key: String = name): JsonObject = buildJsonObject {
         put("name", name); put("type", "vless"); put("server", server); put("port", port)
+        put("uuid", UUID.nameUUIDFromBytes(key.toByteArray()).toString())
     }
 
     @Test
@@ -47,20 +50,36 @@ class LibraryTest {
     }
 
     @Test
+    fun `a subscription without a name is sub-N or its link's #name, and the #name leaves the link`() = runBlocking {
+        val library = Library(store(), now = { 1_000 })
+        assertEquals("sub-1", library.addSubscription("  ", "https://a.example.com/sub").name)
+        assertEquals("sub-2", library.addSubscription("", "https://b.example.com/sub").name)
+        val tagged = library.addSubscription("", "https://c.example.com/sub?token=x#My%20VPN%20%F0%9F%87%A9%F0%9F%87%AA")
+        assertEquals("My VPN \uD83C\uDDE9\uD83C\uDDEA", tagged.name)
+        assertEquals("https://c.example.com/sub?token=x", tagged.url)
+        assertEquals("Work", library.addSubscription(" Work ", "https://d.example.com/sub#Ignored").name)
+        assertEquals("100% fast", library.addSubscription("", "https://e.example.com/s#100% fast").name)
+        library.deleteSubscription(library.state.value.subscriptions.first { it.name == "sub-1" }.id)
+        // Numbers go on from the highest still in use, so a deleted sub-1 is not reused while sub-2 is there.
+        assertEquals("sub-3", library.addSubscription("", "https://f.example.com/sub#").name)
+        assertEquals(listOf("sub-2", "My VPN \uD83C\uDDE9\uD83C\uDDEA", "Work", "100% fast", "sub-3"), library.state.value.subscriptions.map { it.name })
+    }
+
+    @Test
     fun `a subscription refresh keeps the ids of servers that are still there`() = runBlocking {
         val library = Library(store(), now = { 1_000 })
         val sub = library.addSubscription("", "https://panel.example.com/sub/x")
-        assertEquals("panel.example.com", sub.name)
-        library.refreshed(sub.id, FetchedSubscription("", "Panel", null, 6), listOf(Imported(proxy("A")), Imported(proxy("B"))), null)
+        assertEquals("sub-1", sub.name)
+        library.refreshed(sub.id, FetchedSubscription("", null, 6), listOf(Imported(proxy("A")), Imported(proxy("B"))), null)
         val keep = library.state.value.nodes.first { it.name == "B" }
         library.select(keep.id)
 
-        library.refreshed(sub.id, FetchedSubscription("", null, null, null), listOf(Imported(proxy("B")), Imported(proxy("C"))), null)
+        library.refreshed(sub.id, FetchedSubscription("", null, null), listOf(Imported(proxy("B")), Imported(proxy("C"))), null)
         val state = library.state.value
         assertEquals(listOf("B", "C"), state.nodes.map(Node::name))
         assertEquals(keep.id, state.nodes.first().id)
         assertEquals(keep.id, state.settings.selectedNodeId)
-        assertEquals("Panel", state.subscriptions.single().name)
+        assertEquals("sub-1", state.subscriptions.single().name)
         assertEquals(6, state.subscriptions.single().autoUpdateHours)
     }
 
@@ -70,12 +89,12 @@ class LibraryTest {
         val sub = library.addSubscription("S", "https://panel.example.com/sub/x")
         // Panels name several inbounds of one host alike; only their paths or keys differ.
         val twins = listOf(Imported(proxy("DE")), Imported(proxy("DE")), Imported(proxy("DE", port = 8443)))
-        library.refreshed(sub.id, FetchedSubscription("", null, null, null), twins, null)
+        library.refreshed(sub.id, FetchedSubscription("", null, null), twins, null)
         val first = library.state.value.nodes.map(Node::id)
         assertEquals(3, first.toSet().size)
 
-        library.refreshed(sub.id, FetchedSubscription("", null, null, null), twins, null)
-        library.refreshed(sub.id, FetchedSubscription("", null, null, null), twins, null)
+        library.refreshed(sub.id, FetchedSubscription("", null, null), twins, null)
+        library.refreshed(sub.id, FetchedSubscription("", null, null), twins, null)
         assertEquals(first, library.state.value.nodes.map(Node::id))
     }
 
@@ -99,7 +118,7 @@ class LibraryTest {
         val library = Library(store())
         val manual = library.addNodes(listOf(Imported(proxy("M"))))
         val sub = library.addSubscription("S", "https://example.com/s")
-        library.refreshed(sub.id, FetchedSubscription("", null, null, null), listOf(Imported(proxy("S1"))), null)
+        library.refreshed(sub.id, FetchedSubscription("", null, null), listOf(Imported(proxy("S1"))), null)
         library.select(library.state.value.nodes.first { it.name == "S1" }.id)
         library.deleteSubscription(sub.id)
         assertEquals(listOf("M"), library.state.value.nodes.map(Node::name))
@@ -111,9 +130,15 @@ class LibraryTest {
     @Test
     fun `removing duplicates keeps one of each server and the selected copy`() = runBlocking {
         val library = Library(store())
-        val added = library.addNodes(
-            listOf(Imported(proxy("A")), Imported(proxy("B", server = "203.0.113.2")), Imported(proxy("A copy")), Imported(proxy("A port", port = 8443))),
+        // A subscription keeps its list as the provider sends it, twins included.
+        val sub = library.addSubscription("S", "https://example.com/s")
+        library.refreshed(
+            sub.id,
+            FetchedSubscription("", null, null),
+            listOf(Imported(proxy("A")), Imported(proxy("B", server = "203.0.113.2")), Imported(proxy("A copy", key = "A")), Imported(proxy("A port", port = 8443, key = "A"))),
+            null,
         )
+        val added = library.state.value.nodes
         library.select(added[2].id)
 
         assertEquals(1, library.deleteDuplicates())
@@ -122,6 +147,22 @@ class LibraryTest {
         assertEquals(listOf("B", "A copy", "A port"), state.nodes.map(Node::name))
         assertEquals(added[2].id, state.settings.selectedNodeId)
         assertEquals(0, library.deleteDuplicates())
+    }
+
+    @Test
+    fun `an import leaves out servers the list already has and twins within it`() = runBlocking {
+        val library = Library(store())
+        val first = library.addNodes(listOf(Imported(proxy("A")), Imported(proxy("A again", key = "A")), Imported(proxy("B"))))
+        assertEquals(listOf("A", "B"), first.map(Node::name))
+        // The same server under another name is still the same server; another port is not.
+        val second = library.addNodes(listOf(Imported(proxy("A renamed", key = "A")), Imported(proxy("A port", port = 8443, key = "A"))))
+        assertEquals(listOf("A port"), second.map(Node::name))
+        // A subscription's copy does not hold a manual one back: a refresh may drop it at any time.
+        val sub = library.addSubscription("S", "https://example.com/s")
+        library.refreshed(sub.id, FetchedSubscription("", null, null), listOf(Imported(proxy("C"))), null)
+        assertEquals(listOf("C"), library.addNodes(listOf(Imported(proxy("C")))).map(Node::name))
+        assertEquals(listOf("A", "B", "A port", "C", "C"), library.state.value.nodes.map(Node::name))
+        assertEquals(emptyList<Node>(), library.addNodes(listOf(Imported(proxy("B")))))
     }
 
     private val profile = ClashProfile(
@@ -158,7 +199,7 @@ class LibraryTest {
         val library = Library(store())
         val manual = library.addNodes(listOf(Imported(proxy("M")))).single()
         val sub = library.addSubscription("S", "https://example.com/s")
-        library.refreshed(sub.id, FetchedSubscription("", null, null, null), listOf(Imported(proxy("A")), Imported(proxy("B"))), profile)
+        library.refreshed(sub.id, FetchedSubscription("", null, null), listOf(Imported(proxy("A")), Imported(proxy("B"))), profile)
         assertEquals(manual.id, library.state.value.settings.selectedNodeId)
 
         library.pick(sub.id, "Proxy", "Auto")
@@ -167,7 +208,7 @@ class LibraryTest {
         assertEquals("Auto", state.choice().target)
         assertNull(state.choice().node)
 
-        library.refreshed(sub.id, FetchedSubscription("", null, null, null), listOf(Imported(proxy("A")), Imported(proxy("B"))), profile)
+        library.refreshed(sub.id, FetchedSubscription("", null, null), listOf(Imported(proxy("A")), Imported(proxy("B"))), profile)
         state = library.state.value
         assertEquals(mapOf("Proxy" to "Auto"), state.subscriptions.single().picks)
         assertEquals(sub.id, state.activeProfile()?.id)
@@ -183,7 +224,7 @@ class LibraryTest {
     fun `a first subscription selects its first server, as adding servers by hand does`() = runBlocking {
         val library = Library(store())
         val sub = library.addSubscription("S", "https://example.com/s")
-        library.refreshed(sub.id, FetchedSubscription("", null, null, null), listOf(Imported(proxy("S1")), Imported(proxy("S2"))), null)
+        library.refreshed(sub.id, FetchedSubscription("", null, null), listOf(Imported(proxy("S1")), Imported(proxy("S2"))), null)
         val state = library.state.value
         assertEquals(state.nodes.first().id, state.settings.selectedNodeId)
     }

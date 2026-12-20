@@ -50,9 +50,10 @@ import app.kankibox.R
 import app.kankibox.model.Subscription
 import app.kankibox.ui.MainViewModel
 import app.kankibox.ui.components.PageScaffold
+import app.kankibox.util.asciiDigits
 import app.kankibox.util.formatBytes
-import java.text.DateFormat
-import java.util.Date
+import app.kankibox.util.formatDate
+import app.kankibox.util.formatDateTime
 
 @Composable
 fun SubscriptionsScreen(model: MainViewModel, openGroups: (String) -> Unit, onBack: () -> Unit) {
@@ -103,7 +104,7 @@ fun SubscriptionsScreen(model: MainViewModel, openGroups: (String) -> Unit, onBa
                     // A profile from a file has no link to edit, only its name.
                     if (!subscription.isLocal) {
                         OutlinedTextField(url, { url = it.trim() }, label = { Text(stringResource(R.string.subscription_url)) }, singleLine = true)
-                        OutlinedTextField(hours, { hours = it.filter(Char::isDigit).take(4) }, label = { Text(stringResource(R.string.auto_update_hours)) }, singleLine = true,
+                        OutlinedTextField(hours, { hours = it.asciiDigits().filter { c -> c in '0'..'9' }.take(4) }, label = { Text(stringResource(R.string.auto_update_hours)) }, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     }
                 }
@@ -172,13 +173,13 @@ private fun SubscriptionRow(subscription: Subscription, count: Int, refreshing: 
                 buildString {
                     append(formatBytes(used))
                     if (usage.total > 0) append(" / ${formatBytes(usage.total)}")
-                    if (usage.expire > 0) append("   ·   ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(usage.expire * 1000))}")
+                    if (usage.expire > 0) append("   ·   ${formatDate(usage.expire * 1000)}")
                 },
                 style = MaterialTheme.typography.bodySmall, color = dim,
             )
         }
         if (subscription.updatedAt > 0) {
-            Text(stringResource(R.string.updated_at, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(subscription.updatedAt))),
+            Text(stringResource(R.string.updated_at, formatDateTime(subscription.updatedAt)),
                 style = MaterialTheme.typography.bodySmall, color = dim)
         }
         subscription.lastError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }

@@ -14,44 +14,54 @@ import androidx.compose.ui.text.TextStyle
 /** How the app picks light or dark. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-/** Colors with a meaning beyond Material's roles: delays, the protocol line, the connect button. */
+/**
+ * Colors with a meaning beyond Material's roles. Delays come in four tiers from the real delay
+ * test (a full request through the server on a warm connection): up to 120 ms is fast, up to
+ * 150 ms good, up to 400 ms usable, slower or failed is bad.
+ */
 @Immutable
 data class KankiColors(
     val delayGood: Color,
     val delayFair: Color,
+    val delayWarn: Color,
     val delayBad: Color,
     val protocol: Color,
     val connectOn: Color,
+    val onConnectOn: Color,
     val connectOff: Color,
+    val onConnectOff: Color,
+    val connectBusy: Color,
     val warning: Color,
 ) {
-    /** A delay in milliseconds as fast, usable or slow; zero or less is a failed test. */
+    /** The tier color of a delay in milliseconds; zero or less is a failed test. */
     fun delay(ms: Int): Color = when {
         ms <= 0 -> delayBad
-        ms < SLOW_MS -> delayGood
-        ms < BAD_MS -> delayFair
+        ms <= FAST_MS -> delayGood
+        ms <= GOOD_MS -> delayFair
+        ms <= USABLE_MS -> delayWarn
         else -> delayBad
     }
 
-    private companion object {
-        const val SLOW_MS = 500
-        const val BAD_MS = 1200
+    companion object {
+        const val FAST_MS = 120
+        const val GOOD_MS = 150
+        const val USABLE_MS = 400
     }
 }
 
-private val Teal = Color(0xFF00897B)
-private val TealLight = Color(0xFF4DD0C1)
+private val Blue = Color(0xFF2F6BCF)
+private val BlueLight = Color(0xFF8AB4F8)
 
 private val LightColors = lightColorScheme(
     primary = Color(0xFF1B1B1F),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFE4E4EA),
     onPrimaryContainer = Color(0xFF1B1B1F),
-    secondary = Teal,
+    secondary = Blue,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFCDEDE8),
-    onSecondaryContainer = Color(0xFF00201C),
-    tertiary = Teal,
+    secondaryContainer = Color(0xFFDDE7F8),
+    onSecondaryContainer = Color(0xFF0D2A5C),
+    tertiary = Blue,
     onTertiary = Color.White,
     background = Color.White,
     onBackground = Color(0xFF1B1B1F),
@@ -75,12 +85,12 @@ private val DarkColors = darkColorScheme(
     onPrimary = Color(0xFF1C1B1F),
     primaryContainer = Color(0xFF3A3940),
     onPrimaryContainer = Color(0xFFE3E3E8),
-    secondary = TealLight,
-    onSecondary = Color(0xFF00201C),
-    secondaryContainer = Color(0xFF00504A),
-    onSecondaryContainer = Color(0xFFB2F0E7),
-    tertiary = TealLight,
-    onTertiary = Color(0xFF00201C),
+    secondary = BlueLight,
+    onSecondary = Color(0xFF0A2350),
+    secondaryContainer = Color(0xFF1F3A68),
+    onSecondaryContainer = Color(0xFFD6E3FF),
+    tertiary = BlueLight,
+    onTertiary = Color(0xFF0A2350),
     background = Color(0xFF1C1B1F),
     onBackground = Color(0xFFE6E1E5),
     surface = Color(0xFF1C1B1F),
@@ -99,23 +109,31 @@ private val DarkColors = darkColorScheme(
 )
 
 private val LightKanki = KankiColors(
-    delayGood = Color(0xFF009966),
-    delayFair = Color(0xFFB7791F),
-    delayBad = Color(0xFFE0115F),
-    protocol = Teal,
-    connectOn = Teal,
-    connectOff = Color(0xFF8E8E96),
-    warning = Color(0xFFB7791F),
+    delayGood = Color(0xFF1E9E5A),
+    delayFair = Color(0xFFC79A00),
+    delayWarn = Color(0xFFE07A1F),
+    delayBad = Color(0xFFD64545),
+    protocol = Blue,
+    connectOn = Color(0xFF2ECC71),
+    onConnectOn = Color(0xFF0B0B0B),
+    connectOff = Color(0xFFE5484D),
+    onConnectOff = Color.White,
+    connectBusy = Color(0xFFE0A21F),
+    warning = Color(0xFFC79A00),
 )
 
 private val DarkKanki = KankiColors(
-    delayGood = Color(0xFF34D399),
-    delayFair = Color(0xFFFBBF24),
-    delayBad = Color(0xFFFF5C93),
-    protocol = TealLight,
-    connectOn = Teal,
-    connectOff = Color(0xFF5E5D66),
-    warning = Color(0xFFFBBF24),
+    delayGood = Color(0xFF4ADE80),
+    delayFair = Color(0xFFFACC15),
+    delayWarn = Color(0xFFFB923C),
+    delayBad = Color(0xFFF87171),
+    protocol = BlueLight,
+    connectOn = Color(0xFF34D27B),
+    onConnectOn = Color(0xFF0B0B0B),
+    connectOff = Color(0xFFE5484D),
+    onConnectOff = Color.White,
+    connectBusy = Color(0xFFE0A21F),
+    warning = Color(0xFFFACC15),
 )
 
 private val LocalKankiColors = staticCompositionLocalOf { LightKanki }

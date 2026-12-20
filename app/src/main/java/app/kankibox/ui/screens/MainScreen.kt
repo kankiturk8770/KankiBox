@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoMode
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -40,7 +41,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
@@ -87,6 +87,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kankibox.R
 import app.kankibox.app.Delay
 import app.kankibox.model.Node
@@ -112,9 +113,12 @@ fun MainScreen(model: MainViewModel, open: (Page) -> Unit, openGroups: (String) 
     val app by model.state.collectAsState()
     val vpn by model.vpn.collectAsState()
     val delays by model.delays.collectAsState()
+    val testedAt by model.testedAt.collectAsState()
     val busy by model.busy.collectAsState()
     val traffic by model.traffic.collectAsState()
     val exit by model.exit.collectAsState()
+    // Collected only while the screen is started, so the live test stops in the background.
+    val linkDelay by model.connectionDelay.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -180,15 +184,17 @@ fun MainScreen(model: MainViewModel, open: (Page) -> Unit, openGroups: (String) 
                         if (searching) {
                             if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.clear)) }
                         } else {
+                            val shown = visible(current)
+                            IconButton({ model.test(shown.map(Node::id).toSet()) }, enabled = shown.isNotEmpty() && "test" !in busy) {
+                                Icon(Icons.Rounded.Bolt, stringResource(R.string.test_all))
+                            }
                             IconButton({ searching = true }) { Icon(Icons.Rounded.Search, stringResource(R.string.search)) }
                             AddMenu(importActions)
                             MoreMenu(
                                 autoSelect = app.settings.autoSelect,
                                 sort = sort,
-                                testing = "test" in busy,
                                 hasServers = visible(current).isNotEmpty(),
                                 hasSubscriptions = app.subscriptions.isNotEmpty(),
-                                onTest = { model.test(visible(current).map(Node::id).toSet()) },
                                 onAutoSelect = { model.setAutoSelect(!app.settings.autoSelect) },
                                 onSort = { sort = it },
                                 onUpdate = model::refreshAll,
@@ -232,8 +238,10 @@ fun MainScreen(model: MainViewModel, open: (Page) -> Unit, openGroups: (String) 
                                 profile = profile,
                                 onGroups = { profile?.let { openGroups(it.id) } },
                                 delays = delays,
+                                testedAt = testedAt,
                                 searching = query.isNotBlank(),
                                 onSelect = model::select,
+                                onTest = { model.test(setOf(it.id)) },
                                 onShare = { node, action -> share(context, model, node, action) { text -> request = ServerRequest.Qr(node, text) } },
                                 onEdit = { request = ServerRequest.Rename(it) },
                                 onDelete = { request = ServerRequest.Delete(it) },
@@ -245,7 +253,7 @@ fun MainScreen(model: MainViewModel, open: (Page) -> Unit, openGroups: (String) 
                     StatusInfo(
                         vpn = vpn,
                         serverName = if (choice.auto) stringResource(R.string.auto_select) else choice.node?.name ?: choice.target,
-                        delay = choice.node?.let { delays[it.id] },
+                        delay = if (vpn is VpnState.Connected) linkDelay else choice.node?.let { delays[it.id] },
                         traffic = traffic,
                         exit = exit,
                         probing = "exit" in busy,
@@ -297,7 +305,7 @@ private fun visibleNodes(app: AppState, group: Group, query: String, sort: Sort,
     val text = query.trim()
     val list = app.nodes.filter { node ->
         (group.id == null || node.group == group.id) &&
-            (text.isEmpty() || node.name.contains(text, true) || node.server.contains(text, true) || node.typeLine.contains(text, true))
+            (text.isEmpty() || node.name.contains(text, true) || node.server.contains(text, true) || node.tags.any { it.contains(text, true) })
     }
     return when (sort) {
         Sort.ADDED -> list
@@ -314,8 +322,10 @@ private fun ServerPage(
     profile: Subscription?,
     onGroups: () -> Unit,
     delays: Map<String, Delay>,
+    testedAt: Map<String, Long>,
     searching: Boolean,
     onSelect: (Node) -> Unit,
+    onTest: (Node) -> Unit,
     onShare: (Node, ShareAction) -> Unit,
     onEdit: (Node) -> Unit,
     onDelete: (Node) -> Unit,
@@ -330,7 +340,7 @@ private fun ServerPage(
         return
     }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + STATUS_BAR_ROOM
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = bottom)) {
         if (profile != null) {
             item(key = GROUPS_KEY) {
                 GroupsRow(profile, onGroups)
@@ -343,12 +353,13 @@ private fun ServerPage(
                 badge = badges[node.group],
                 selected = node.id == selectedId,
                 delay = delays[node.id],
+                testedAt = testedAt[node.id],
                 onSelect = { onSelect(node) },
+                onTest = { onTest(node) },
                 onShare = { onShare(node, it) },
                 onEdit = { onEdit(node) },
                 onDelete = { onDelete(node) },
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
@@ -402,10 +413,8 @@ private fun AddMenu(actions: ImportActions) {
 private fun MoreMenu(
     autoSelect: Boolean,
     sort: Sort,
-    testing: Boolean,
     hasServers: Boolean,
     hasSubscriptions: Boolean,
-    onTest: () -> Unit,
     onAutoSelect: () -> Unit,
     onSort: (Sort) -> Unit,
     onUpdate: () -> Unit,
@@ -429,7 +438,6 @@ private fun MoreMenu(
                 }
                 return@DropdownMenu
             }
-            MenuItem(Icons.Rounded.Speed, R.string.test_all, enabled = hasServers && !testing) { open = false; onTest() }
             DropdownMenuItem(
                 { Text(stringResource(R.string.auto_select_menu)) },
                 { onAutoSelect(); open = false },

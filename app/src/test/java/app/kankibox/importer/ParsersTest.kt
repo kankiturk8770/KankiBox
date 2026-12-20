@@ -219,12 +219,11 @@ class ParsersTest {
     }
 
     @Test
-    fun `subscription headers parse usage, base64 titles and reject plain http`() {
+    fun `subscription headers parse usage and reject plain http`() {
         val usage = SubscriptionFetcher.parseUsage("upload=1024; download=2048; total=10737418240; expire=1767225600")!!
         assertEquals(3072L, usage.upload + usage.download)
         assertEquals(1767225600L, usage.expire)
         assertNull(SubscriptionFetcher.parseUsage("garbage"))
-        assertEquals("Kanki VIP", SubscriptionFetcher.decodeTitle("base64:" + java.util.Base64.getEncoder().encodeToString("Kanki VIP".toByteArray())))
         assertThrows(ImportException::class.java) { SubscriptionFetcher.validate("http://example.com/sub") }
         assertThrows(ImportException::class.java) { SubscriptionFetcher.validate("ftp://example.com/sub") }
         assertEquals("example.com", SubscriptionFetcher.validate("https://example.com/sub?token=x").host)

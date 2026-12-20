@@ -85,7 +85,7 @@
     <string name="ipv6">IPv6</string>
     <string name="sniffing">Domain sniffing</string>
     <string name="mtu">MTU</string>
-    <string name="invalid_mtu">Between %1$d and %2$d</string>
+    <string name="invalid_mtu">Between %1$s and %2$s</string>
     <string name="per_app">Per-app routing</string>
     <string name="per_app_off">All apps use the VPN</string>
     <string name="per_app_only">Only selected apps</string>
@@ -94,7 +94,7 @@
 
     <string name="section_proxy">Local proxy</string>
     <string name="local_proxy">HTTP/SOCKS proxy</string>
-    <string name="local_proxy_hint">Also listen on port %1$d for other apps</string>
+    <string name="local_proxy_hint">Also listen on port %1$s for other apps</string>
     <string name="local_proxy_port">Proxy port</string>
     <string name="invalid_port">A port between 1024 and 65535</string>
     <string name="allow_lan">Allow LAN</string>
@@ -105,7 +105,7 @@
     <string name="invalid_url">An http(s):// address</string>
     <string name="test_timeout">Timeout</string>
     <string name="invalid_timeout">Between 1000 and 30000 ms</string>
-    <string name="ms">%1$d ms</string>
+    <string name="ms">%1$s ms</string>
 
     <string name="section_geo">Geo databases</string>
     <string name="geoip">GeoIP</string>
@@ -147,9 +147,7 @@
     <string name="status_idle">Not connected</string>
     <string name="status_connected">Connected · %1$s</string>
     <string name="status_testing">Testing the connection…</string>
-    <string name="status_exit">%1$d ms · exit %2$s %3$s</string>
     <string name="status_tap_to_test">Tap here to test the connection</string>
-    <string name="status_testing_server">%1$s · testing…</string>
     <string name="auto_select_menu">Auto-select fastest</string>
     <string name="update_subscriptions">Update subscriptions</string>
     <string name="no_matches">No matching servers</string>
@@ -164,7 +162,7 @@
     <string name="log_filter_warn">Warnings and errors</string>
     <string name="log_filter_error">Errors only</string>
     <string name="share_log">Share log file</string>
-    <string name="about_version">Version %1$s (%2$d)</string>
+    <string name="about_version">Version %1$s (%2$s)</string>
     <string name="about_core_title">Core</string>
     <string name="about_device">Device</string>
     <string name="camera_failed">The camera could not be opened.</string>
@@ -185,44 +183,48 @@
     <string name="error_save">Could not save: %1$s</string>
     <string name="error_no_links">These servers have no share link</string>
     <plurals name="deleted_dead">
-        <item quantity="one">Removed %1$d failed server</item>
-        <item quantity="other">Removed %1$d failed servers</item>
+        <item quantity="one">Removed %1$s failed server</item>
+        <item quantity="other">Removed %1$s failed servers</item>
     </plurals>
     <plurals name="imported_servers">
-        <item quantity="one">Added %1$d server</item>
-        <item quantity="other">Added %1$d servers</item>
+        <item quantity="one">Added %1$s server</item>
+        <item quantity="other">Added %1$s servers</item>
     </plurals>
     <plurals name="imported_subscription">
-        <item quantity="one">Subscription added with %1$d server</item>
-        <item quantity="other">Subscription added with %1$d servers</item>
+        <item quantity="one">Subscription added with %1$s server</item>
+        <item quantity="other">Subscription added with %1$s servers</item>
     </plurals>
     <plurals name="updated_subscription">
-        <item quantity="one">Updated: %1$d server</item>
-        <item quantity="other">Updated: %1$d servers</item>
+        <item quantity="one">Updated: %1$s server</item>
+        <item quantity="other">Updated: %1$s servers</item>
     </plurals>
     <plurals name="servers_count">
-        <item quantity="one">%1$d server</item>
-        <item quantity="other">%1$d servers</item>
+        <item quantity="one">%1$s server</item>
+        <item quantity="other">%1$s servers</item>
     </plurals>
     <plurals name="custom_rules_count">
-        <item quantity="one">%1$d rule</item>
-        <item quantity="other">%1$d rules</item>
+        <item quantity="one">%1$s rule</item>
+        <item quantity="other">%1$s rules</item>
+    </plurals>
+    <plurals name="already_listed">
+        <item quantity="one">%1$s already in the list</item>
+        <item quantity="other">%1$s already in the list</item>
     </plurals>
     <plurals name="imported_servers_skipped">
-        <item quantity="one">Added %1$d server; %2$d left out (%3$s)</item>
-        <item quantity="other">Added %1$d servers; %2$d left out (%3$s)</item>
+        <item quantity="one">Added %1$s server; %2$s left out (%3$s)</item>
+        <item quantity="other">Added %1$s servers; %2$s left out (%3$s)</item>
     </plurals>
     <plurals name="delete_shown_confirm">
-        <item quantity="one">Delete the %1$d server shown?</item>
-        <item quantity="other">Delete the %1$d servers shown?</item>
+        <item quantity="one">Delete the %1$s server shown?</item>
+        <item quantity="other">Delete the %1$s servers shown?</item>
     </plurals>
     <plurals name="deleted_duplicates">
-        <item quantity="one">Removed %1$d duplicate</item>
-        <item quantity="other">Removed %1$d duplicates</item>
+        <item quantity="one">Removed %1$s duplicate</item>
+        <item quantity="other">Removed %1$s duplicates</item>
     </plurals>
     <plurals name="copied_links">
-        <item quantity="one">Copied %1$d link</item>
-        <item quantity="other">Copied %1$d links</item>
+        <item quantity="one">Copied %1$s link</item>
+        <item quantity="other">Copied %1$s links</item>
     </plurals>
     <string name="profile_default_name">Clash profile</string>
     <string name="profile_local">From a file</string>
@@ -251,8 +253,8 @@
     <string name="service_discord" translatable="false">Discord</string>
     <string name="service_tiktok" translatable="false">TikTok</string>
     <plurals name="groups_count">
-        <item quantity="one">%1$d group</item>
-        <item quantity="other">%1$d groups</item>
+        <item quantity="one">%1$s group</item>
+        <item quantity="other">%1$s groups</item>
     </plurals>
     <string name="block_ads_hint">Blocks ad and tracker domains</string>
     <string name="ipv6_hint">Off: IPv6 is still captured so it cannot leak</string>
@@ -263,4 +265,7 @@
     <string name="export_links">Copy links of these servers</string>
     <string name="groups_off">Off: its servers run alone</string>
     <string name="services_check">Check again</string>
+    <string name="last_tested">Tested %1$s · %2$s</string>
+    <string name="unit_ms" translatable="false">ms</string>
+    <string name="unit_s" translatable="false">s</string>
 </resources>

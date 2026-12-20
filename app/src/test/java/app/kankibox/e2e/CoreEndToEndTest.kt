@@ -126,7 +126,7 @@ class CoreEndToEndTest {
         println("e2e: clash profile applied, main ${running.main}, left out ${running.dropped}")
         assertEquals("clash", running.profileId)
         assertEquals("🚀 Proxy", running.main)
-        assertEquals(setOf("c0", "c1"), running.nameOf.keys)
+        assertEquals(setOf("c0", "c1") + others.map(Node::id), running.nameOf.keys)
         val viaProfile = core.delayTest(running.main, target!!, 8000)
         assertTrue("profile main group: ${viaProfile.value}", viaProfile.value > 0)
         assertEquals(expected, MainViewModel.parseTrace(core.probeOutboundIp(running.main, listOf(target), 8000).getOrThrow()))
@@ -140,6 +140,17 @@ class CoreEndToEndTest {
             val check = core.delayTest(running.main, target, 8000)
             assertTrue("${node.name} through the profile: ${check.value}", check.value > 0)
         }
+
+        // Every server outside the profile is tested on its own while the profile runs: the test
+        // provider carries them, and no group of the profile reaches them.
+        val outside = others.associateBy { running.nameOf.getValue(it.id) }
+        val tested = withTimeout(60_000) { core.delayRun(outside.keys.toList(), target, 8000, 4).toList() }.associate { it.proxy to it.value }
+        outside.forEach { (name, node) ->
+            val delay = tested[name]
+            assertTrue("${node.name} tested beside the profile: $delay (all: $tested)", delay != null && delay > 0)
+        }
+        val groups = withTimeout(10_000) { core.watchGroups().first() }
+        assertTrue(groups.values.none { group -> group.members.any(outside::containsKey) })
 
         // Selecting a server outside the profile goes back to KankiBox's own shape.
         controller.select(state.copy(settings = settings.copy(selectedNodeId = others.first().id)))

@@ -8,6 +8,7 @@ import app.kankibox.model.Node
 import app.kankibox.model.RoutingMode
 import app.kankibox.model.Settings
 import app.kankibox.model.Subscription
+import app.kankibox.model.bool
 import app.kankibox.model.text
 import app.kankibox.store.AppState
 import kotlinx.serialization.json.JsonArray
@@ -18,6 +19,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -31,7 +33,8 @@ data class GeoFiles(val geoip: Boolean, val geosite: Boolean)
  *
  * Two shapes, one safety layer: KankiBox's own (one [PROXY] select group over every server, and
  * [AUTO]), or, when the selected server's subscription is a Clash profile that is on, that
- * profile's own groups, rules and providers ([profileId]; only its servers are in it). Either way
+ * profile's own groups, rules and providers ([profileId]; its servers run, and every other server
+ * is only there for delay tests). Either way
  * DNS, sniffing, the TUN side and the first rules (ads, the user's rules, private ranges, Iran) are
  * KankiBox's. [main] is the group traffic goes to by default, as the connection test reaches it.
  */
@@ -75,6 +78,10 @@ class RuntimeProfile private constructor(
         const val AUTO_INTERVAL_S = 300
         const val AUTO_TOLERANCE_MS = 50
 
+        /** How the servers outside a running Clash profile are named in it: only delay tests reach them. */
+        const val TEST_PREFIX = "kankibox-test · "
+        private const val TEST_FILTER = "^kankibox-test · "
+
         private val PRIVATE_V4 = listOf("10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4")
         private val PRIVATE_V6 = listOf("::1/128", "fc00::/7", "fe80::/10", "ff00::/8")
         private val FAKE_IP_FILTER = listOf(
@@ -86,7 +93,7 @@ class RuntimeProfile private constructor(
         /** [active] is the subscription whose Clash profile runs, from [AppState.activeProfile]; null for KankiBox's own shape. */
         fun build(settings: Settings, nodes: List<Node>, geo: GeoFiles, active: Subscription? = null): RuntimeProfile {
             val profile = active?.activeProfile?.takeIf { it.groups.isNotEmpty() }
-            if (active != null && profile != null) return buildProfile(settings, nodes.filter { it.group == active.id }, geo, active.id, profile)
+            if (active != null && profile != null) return buildProfile(settings, nodes, geo, active.id, profile)
             val names = uniqueNames(nodes, setOf(PROXY, AUTO) + ClashProfile.BUILTINS, Node::name)
             val proxyNames = nodes.map { names.getValue(it.id) }
             val json = buildJsonObject {
@@ -98,16 +105,26 @@ class RuntimeProfile private constructor(
             return RuntimeProfile(json, names, PROXY, null, null, proxyNames.firstOrNull())
         }
 
-        /** A Clash profile's servers, groups, providers and rules, behind KankiBox's own first rules. */
+        /**
+         * A Clash profile's servers, groups, providers and rules, behind KankiBox's own first rules.
+         * Every other server is in it too, under a [TEST_PREFIX] name that no group or rule names,
+         * so a delay test reaches it while this profile runs without changing where traffic goes.
+         */
         private fun buildProfile(settings: Settings, nodes: List<Node>, geo: GeoFiles, id: String, profile: ClashProfile): RuntimeProfile {
+            val own = nodes.filter { it.group == id }
+            val others = nodes.filterNot { it.group == id }
             // A profile's groups and rules name its servers as written, not as the list shows them.
-            val names = uniqueNames(nodes, profile.groupNames.toSet() + ClashProfile.BUILTINS) { it.profileName }
+            val names = uniqueNames(own, profile.groupNames.toSet() + ClashProfile.BUILTINS) { it.profileName }
             val plan = ClashPlan.of(profile, names.values.toSet())
+            val testNames = uniqueNames(others, names.values.toSet() + profile.groupNames + ClashProfile.BUILTINS) { TEST_PREFIX + it.name }
             val json = buildJsonObject {
                 general(settings)
-                put("proxies", proxies(nodes, names, outbounds = names.values.toSet() + profile.groupNames + ClashProfile.BUILTINS))
+                val outbounds = names.values.toSet() + profile.groupNames + ClashProfile.BUILTINS
+                // Tested on their own: a chain through another server is left off them.
+                val tested = proxies(others, testNames, outbounds = emptySet()).map { JsonObject(it.jsonObject - "dialer-proxy") }
+                put("proxies", JsonArray(proxies(own, names, outbounds) + tested))
                 // Global mode routes through GLOBAL, which the core starts on DIRECT: here it holds the main group.
-                put("proxy-groups", JsonArray(plan.groups + globalGroup(plan.main)))
+                put("proxy-groups", JsonArray(plan.groups.map(::withoutTestServers) + globalGroup(plan.main)))
                 if (plan.proxyProviders.isNotEmpty()) put("proxy-providers", JsonObject(plan.proxyProviders))
                 if (plan.ruleProviders.isNotEmpty()) put("rule-providers", JsonObject(plan.ruleProviders))
                 if (plan.subRules.isNotEmpty()) put("sub-rules", JsonObject(plan.subRules.mapValues { (_, rules) -> JsonArray(rules.map(::JsonPrimitive)) }))
@@ -116,7 +133,15 @@ class RuntimeProfile private constructor(
                     addStrings(plan.rules)
                 }
             }
-            return RuntimeProfile(json, names, plan.main, id, plan, firstName = null)
+            return RuntimeProfile(json, names + testNames, plan.main, id, plan, firstName = null)
+        }
+
+        /** A group that takes every server (`include-all`, `include-all-proxies`) leaves the test-only ones out. */
+        private fun withoutTestServers(group: JsonObject): JsonObject {
+            if (group.bool("include-all") != true && group.bool("include-all-proxies") != true) return group
+            val excluded = group.text("exclude-filter").orEmpty()
+            val filter = if (excluded.isBlank()) TEST_FILTER else "$excluded`$TEST_FILTER"
+            return JsonObject(group + ("exclude-filter" to JsonPrimitive(filter)))
         }
 
         private fun JsonObjectBuilder.general(settings: Settings) {
