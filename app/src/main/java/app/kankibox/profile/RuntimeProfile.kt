@@ -48,6 +48,15 @@ class RuntimeProfile private constructor(
     private val firstName: String?,
 ) {
     /**
+     * The part `config.apply` reads from the profile file: Concord takes only [SECTIONS] from it
+     * (`crates/config/src/merge.rs`) and every other key from [overlay].
+     */
+    val sections: JsonObject get() = JsonObject(json.filterKeys { it in SECTIONS })
+
+    /** Everything else (DNS, mode, IPv6, delay semantics, sniffing, providers…), which the core reads only from the overlay. */
+    val overlay: JsonObject get() = JsonObject(json.filterKeys { it !in SECTIONS })
+
+    /**
      * What the core should have picked: a Clash profile's stored picks that still fit it, or in
      * KankiBox's own shape [PROXY] on [target].
      */
@@ -74,6 +83,9 @@ class RuntimeProfile private constructor(
     val dropped: List<String> get() = plan?.dropped.orEmpty()
 
     companion object {
+        /** What the core reads from a profile file when a host applies it with an overlay. */
+        val SECTIONS = setOf("proxies", "proxy-groups", "sub-rules", "rules")
+
         const val PROXY = "PROXY"
         const val AUTO = "AUTO"
         const val AUTO_INTERVAL_S = 300

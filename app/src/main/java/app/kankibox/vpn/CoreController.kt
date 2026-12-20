@@ -66,11 +66,11 @@ class CoreController(private val core: CoreApi, private val home: File) {
         val geo = geoFiles()
         val profile = RuntimeProfile.build(state.settings, state.nodes, geo, active)
         val file = File(home, PROFILE)
-        file.writeAtomically(profile.json.toString().toByteArray())
+        file.writeAtomically(profile.sections.toString().toByteArray())
         val settings = state.settings
         val selection = profile.selection(state)
         // The core opens the path as given, from the app process's working directory (`/`): absolute only.
-        val warnings = core.applyConfig(file.absolutePath, selection, settings.testUrl, settings.delayTimeoutMs.toLong())
+        val warnings = core.applyConfig(file.absolutePath, profile.overlay, selection, settings.testUrl, settings.delayTimeoutMs.toLong())
         val shape = if (active != null) "clash profile '${active.name}'" else "${state.nodes.size} servers"
         AppLog.i(
             "core: profile applied: $shape, mode ${settings.routing}, selected ${selection[profile.main] ?: "none"}, " +
@@ -91,7 +91,8 @@ class CoreController(private val core: CoreApi, private val home: File) {
     }
 
     companion object {
-        const val PROFILE = "config.yaml"
+        /** The servers, groups and rules the app hands the core; `config.yaml` is the core's own working profile. */
+        const val PROFILE = "profile.yaml"
         private const val LOGGED_DROPS = 5
 
         /** The names the core looks for, as `crates/rules/src/geo/mod.rs` lists them. */

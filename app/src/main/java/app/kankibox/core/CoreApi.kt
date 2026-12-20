@@ -100,11 +100,22 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
     }
 
     /** Applies the profile at the absolute [path] (a file in the home directory), selecting [selection]. */
-    suspend fun applyConfig(path: String, selection: Map<String, String>, testUrl: String, delayTimeoutMs: Long): List<ConfigWarning> {
+    /**
+     * Applies the profile at [path], which gives only `proxies`, `proxy-groups`, `sub-rules` and
+     * `rules`, with every other key (DNS, mode, delay semantics, listeners…) from [overlay].
+     */
+    suspend fun applyConfig(
+        path: String,
+        overlay: JsonObject,
+        selection: Map<String, String>,
+        testUrl: String,
+        delayTimeoutMs: Long,
+    ): List<ConfigWarning> {
         val result = call(
             "config.apply",
             buildJsonObject {
                 putJsonObject("profile") { put("path", path) }
+                put("overlay", overlay)
                 putJsonObject("selection") { selection.forEach { (group, proxy) -> put(group, proxy) } }
                 putJsonObject("options") {
                     put("testUrl", testUrl)
@@ -165,6 +176,9 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
 
     /** What this core build runs: protocols, transports, rule types, plugins, features (`core.capabilities`). */
     suspend fun capabilities(): JsonObject = call("core.capabilities").jsonObject
+
+    /** What the core has in force from the applied profile (`config.general`): mode, delay semantics, keep-alive… */
+    suspend fun general(): JsonObject = call("config.general").jsonObject
 
     /** Share links of [proxies], one per proxy in order; empty where the core has no link form for it. */
     suspend fun encodeLinks(proxies: List<JsonObject>): List<String> {

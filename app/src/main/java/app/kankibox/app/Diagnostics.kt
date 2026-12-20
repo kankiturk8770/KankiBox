@@ -20,13 +20,19 @@ object Diagnostics {
     private val pretty = Json { prettyPrint = true }
     private val all = Json { encodeDefaults = true }
 
-    fun render(header: String, capabilities: Result<JsonObject>, state: AppState, logText: String): String = buildString {
+    fun render(header: String, capabilities: Result<JsonObject>, general: Result<JsonObject>, state: AppState, logText: String): String = buildString {
         appendLine("== KankiBox diagnostics ==")
         appendLine(header)
         appendLine()
         appendLine("== Core capabilities ==")
         capabilities.fold(
             onSuccess = { appendLine(pretty.encodeToString(JsonObject.serializer(), it)) },
+            onFailure = { appendLine("unavailable: ${it.message.orEmpty()}") },
+        )
+        appendLine()
+        appendLine("== Core in force ==")
+        general.fold(
+            onSuccess = { state -> appendLine(GENERAL_KEYS.joinToString { key -> "$key ${state[key] ?: "-"}" }) },
             onFailure = { appendLine("unavailable: ${it.message.orEmpty()}") },
         )
         appendLine()
@@ -52,6 +58,11 @@ object Diagnostics {
 
     /** [text] with what [Redact.log] finds hidden, and every secret [state] holds. */
     fun log(text: String, state: AppState): String = Redact.log(text, secretsOf(state))
+
+    /** What `config.general` reports that says how the core behaves, none of it an address or credential. */
+    private val GENERAL_KEYS = listOf(
+        "mode", "logLevel", "ipv6", "tcpConcurrent", "unifiedDelay", "sniffing", "keepAliveIdle", "keepAliveInterval", "disableKeepAlive",
+    )
 
     /** Keys whose values name a kind, not a secret: hiding them would hide plain words in the log. */
     private val PLAIN_KEYS = setOf(

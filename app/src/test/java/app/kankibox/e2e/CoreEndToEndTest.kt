@@ -91,18 +91,25 @@ class CoreEndToEndTest {
             println("e2e: refused settings: $refused")
             assertTrue("a fake-IP range the core cannot use is refused", refused.isNotEmpty())
 
-            // The diagnostics file: what this core build runs, and a log that echoes every link with none of it left.
+            val profile = controller.apply(AppState(nodes = nodes, settings = settings))
+            // What the core has in force is what the settings say, not its defaults: it reads them from the overlay.
+            val general = core.general()
+            assertEquals(settings.routing.name.lowercase(), general["mode"]!!.jsonPrimitive.content)
+            assertEquals(settings.ipv6, general["ipv6"]!!.jsonPrimitive.boolean)
+            assertEquals(settings.core.unifiedDelay, general["unifiedDelay"]!!.jsonPrimitive.boolean)
+            assertEquals(settings.core.tcpConcurrent, general["tcpConcurrent"]!!.jsonPrimitive.boolean)
+            assertEquals(settings.sniffing, general["sniffing"]!!.jsonPrimitive.boolean)
+            // The diagnostics file: what this core build runs and has in force, and a log that echoes every link with none of it left.
             val capabilities = core.capabilities()
             val coreTypes = capabilities["proxyTypes"]!!.jsonArray.map { it.jsonPrimitive.content.lowercase() }.toSet()
             assertEquals("every type with a form runs in the core", emptySet<String>(), ProxyForms.types.toSet() - coreTypes)
             val links = inputs!!.listFiles()!!.sorted().joinToString("\n") { "import ${it.name}: ${it.readText()}" }
-            val diagnostics = Diagnostics.render("e2e", Result.success(capabilities), AppState(nodes = nodes, settings = settings), links)
+            val diagnostics = Diagnostics.render("e2e", Result.success(capabilities), Result.success(general), AppState(nodes = nodes, settings = settings), links)
             nodes.forEach { node ->
                 val secrets = listOfNotNull(node.link) + Diagnostics.secretsOf(AppState(nodes = listOf(node))).filter { it.length >= Redact.MIN_KNOWN }
                 secrets.forEach { secret -> assertTrue("${node.name}: ${secret.take(4)}… left in diagnostics", secret !in diagnostics) }
             }
             println("e2e: diagnostics ${diagnostics.length} chars, core runs ${coreTypes.size} proxy types")
-            val profile = controller.apply(AppState(nodes = nodes, settings = settings))
             core.startEngine()
             val logs = launch(Dispatchers.IO) { core.watchLogs("debug").collect { println("e2e: core ${it.level} ${it.text}") } }
             try {

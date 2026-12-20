@@ -4,7 +4,8 @@
 # the HTTP header (a link and an Xray JSON file), VMess WS, VMess XHTTP (a v2rayN JSON link with no
 # name), Trojan TLS, Trojan REALITY, Trojan WS with a Host the server checks, Trojan XHTTP,
 # Shadowsocks 2022 and WireGuard (a .conf file, a v2rayNG wireguard:// link and an AmneziaVPN key),
-# and a Clash profile run with its own groups and rules.
+# and a Clash profile run with its own groups and rules. DelayEndToEndTest times five of them behind a
+# relay that adds a round trip, pasted and as a subscription body, against v2rayNG's warm-request delay.
 # Keys, UUIDs and the certificate are made fresh for every run; nothing secret is kept.
 #
 #   KB_XRAY_BIN=/path/to/xray KB_CONCORD_BIN=/path/to/concord ./scripts/e2e-local.sh
@@ -29,6 +30,9 @@ trap cleanup EXIT
 readonly HTTP_PORT=31080 VISION_PORT=31001 XHTTP_PORT=31002 VMESS_PORT=31003
 readonly TROJAN_PORT=31004 SS_PORT=31005 WG_PORT=31006 VLESS_TLS_PORT=31007
 readonly TROJAN_REALITY_PORT=31008 TROJAN_WS_PORT=31009 TROJAN_XHTTP_PORT=31010 VMESS_XHTTP_PORT=31011 VLESS_HTTP_PORT=31012
+# A far server: a relay in front of five servers delays every chunk LAG_MS each way and each
+# connect by one round trip, so a delay test has a round trip to measure (see DelayEndToEndTest).
+readonly LAG_MS=50 LAG_VISION_PORT=31101 LAG_XHTTP_PORT=31102 LAG_VLESS_TLS_PORT=31103 LAG_TROJAN_PORT=31104 LAG_SS_PORT=31105
 # The page mimics a Cloudflare trace: the core's exit probe takes only a body naming a public
 # address, and the app reads the exit from `ip=` and `loc=` (a documentation address here).
 readonly EXIT_IP="203.0.113.7" EXIT_LOC="IR"
@@ -138,6 +142,67 @@ ss_user="$(printf '%s' "2022-blake3-aes-128-gcm:$ss_password" | base64 -w0 | tr 
   peer="$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$wg_server_public")"
   echo "wireguard://$key@127.0.0.1:$WG_PORT?address=10.9.0.3%2F32&publickey=$peer&mtu=1420#WG link"
 } > "$work/inputs/links.txt"
+# The same kinds of server behind the relay, as a panel lists them.
+mkdir -p "$work/lag"
+{
+  echo "vless://$uuid@127.0.0.1:$LAG_VISION_PORT?type=tcp&security=reality&pbk=$reality_public&fp=chrome&sni=test.example.com&sid=$short_id&spx=%2F&flow=xtls-rprx-vision#Far Vision"
+  echo "vless://$uuid@127.0.0.1:$LAG_XHTTP_PORT?type=xhttp&path=%2Fx&host=&mode=auto&security=reality&pbk=$reality_public&fp=chrome&sni=test.example.com&sid=$short_id&spx=%2F#Far XHTTP"
+  echo "vless://$uuid@127.0.0.1:$LAG_VLESS_TLS_PORT?type=ws&path=%2Fvl&host=&security=tls&sni=test.example.com&alpn=http%2F1.1&allowInsecure=1&fp=chrome#Far WS TLS"
+  echo "trojan://$trojan_password@127.0.0.1:$LAG_TROJAN_PORT?security=tls&sni=test.example.com&allowInsecure=1&type=tcp#Far Trojan"
+  echo "ss://$ss_user@127.0.0.1:$LAG_SS_PORT#Far SS2022"
+} > "$work/lag/links.txt"
+cat > "$work/relay.py" << 'PY'
+"""Delays each chunk by argv[1] ms each way and each connect by one round trip; argv[2:] are listen:target ports."""
+import asyncio, sys, time
+
+DELAY = int(sys.argv[1]) / 1000.0
+PAIRS = [tuple(int(p) for p in pair.split(":")) for pair in sys.argv[2:]]
+
+async def pump(reader, writer):
+    queue = asyncio.Queue()
+
+    async def feed():
+        while True:
+            data = await reader.read(65536)
+            await queue.put((time.monotonic() + DELAY, data))
+            if not data:
+                return
+
+    async def drain():
+        while True:
+            due, data = await queue.get()
+            wait = due - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            if not data:
+                if writer.can_write_eof():
+                    writer.write_eof()
+                return
+            writer.write(data)
+            await writer.drain()
+
+    try:
+        await asyncio.gather(feed(), drain())
+    except OSError:
+        writer.close()
+
+async def handle(target, client_reader, client_writer):
+    await asyncio.sleep(2 * DELAY)
+    try:
+        server_reader, server_writer = await asyncio.open_connection("127.0.0.1", target)
+    except OSError:
+        client_writer.close()
+        return
+    await asyncio.gather(pump(client_reader, server_writer), pump(server_reader, client_writer), return_exceptions=True)
+    client_writer.close()
+    server_writer.close()
+
+async def main():
+    servers = [await asyncio.start_server(lambda r, w, t=target: handle(t, r, w), "127.0.0.1", listen) for listen, target in PAIRS]
+    await asyncio.gather(*(server.serve_forever() for server in servers))
+
+asyncio.run(main())
+PY
 cat > "$work/inputs/xray-http.json" << JSON
 {"remarks": "Xray HTTP header", "outbounds": [{"protocol": "vless", "tag": "proxy",
   "settings": {"vnext": [{"address": "127.0.0.1", "port": $VLESS_HTTP_PORT, "users": [{"id": "$uuid", "encryption": "none"}]}]},
@@ -190,8 +255,25 @@ AllowedIPs = 0.0.0.0/0
 Endpoint = 127.0.0.1:$WG_PORT
 CONF
 
-python3 -I -m http.server "$HTTP_PORT" --bind "$target_ip" --directory "$work/www" > "$work/http.log" 2>&1 & pids+=($!)
+# The test target keeps connections alive (HTTP/1.1), as generate_204 endpoints do: a delay test
+# times its second request on the connection, and http.server's HTTP/1.0 closes after the first.
+cat > "$work/web.py" << 'PY'
+import functools
+import http.server
+import sys
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+
+port, bind, directory = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+http.server.ThreadingHTTPServer((bind, port), functools.partial(Handler, directory=directory)).serve_forever()
+PY
+python3 -I "$work/web.py" "$HTTP_PORT" "$target_ip" "$work/www" > "$work/http.log" 2>&1 & pids+=($!)
 "$xray" run -c "$work/server.json" > "$work/xray.log" 2>&1 & pids+=($!)
+python3 -I "$work/relay.py" "$LAG_MS" "$LAG_VISION_PORT:$VISION_PORT" "$LAG_XHTTP_PORT:$XHTTP_PORT" \
+  "$LAG_VLESS_TLS_PORT:$VLESS_TLS_PORT" "$LAG_TROJAN_PORT:$TROJAN_PORT" "$LAG_SS_PORT:$SS_PORT" > "$work/relay.log" 2>&1 & pids+=($!)
 
 # Wait for the servers by polling them (bounded), not by guessing a delay.
 for _ in $(seq 1 50); do
@@ -204,15 +286,18 @@ cd "$root"
 log="$work/gradle.log"
 mkdir -p "$work/home"
 if ! KB_E2E_HOME="$work/home" KB_E2E_CONCORD="$concord" KB_E2E_INPUTS="$work/inputs" KB_E2E_URL="$TARGET" KB_E2E_EXIT="$EXIT_LOC" \
+  KB_E2E_LAG="$work/lag" KB_E2E_LAG_RTT="$((2 * LAG_MS))" \
   ./gradlew --no-daemon :app:testDebugUnitTest --tests 'app.kankibox.e2e.*' --rerun-tasks -i > "$log" 2>&1; then
   grep -E "e2e:|FAILED|AssertionError|Exception" "$log" >&2
   echo "e2e: failed; rerun with KB_E2E_KEEP=1 to keep the logs in the work directory" >&2
   exit 1
 fi
 grep "e2e:" "$log"
-result="$root/app/build/test-results/testDebugUnitTest/TEST-app.kankibox.e2e.CoreEndToEndTest.xml"
-if grep -q "<skipped" "$result"; then
-  echo "e2e: the test was skipped; its inputs were not seen" >&2
-  exit 1
-fi
+for test in CoreEndToEndTest DelayEndToEndTest; do
+  result="$root/app/build/test-results/testDebugUnitTest/TEST-app.kankibox.e2e.$test.xml"
+  if [[ ! -f "$result" ]] || grep -q "<skipped" "$result"; then
+    echo "e2e: $test was skipped or did not run; its inputs were not seen" >&2
+    exit 1
+  fi
+done
 echo "e2e: passed"

@@ -5,6 +5,7 @@ import app.kankibox.model.Node
 import app.kankibox.model.Settings
 import app.kankibox.model.Subscription
 import app.kankibox.store.AppState
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -44,15 +45,25 @@ class DiagnosticsTest {
         put("proxyTypes", buildJsonArray { add(JsonPrimitive("vless")); add(JsonPrimitive("trojan")) })
     }
 
+    private val general = buildJsonObject {
+        put("mode", "rule")
+        put("unifiedDelay", true)
+        put("tcpConcurrent", true)
+        put("authentication", buildJsonArray { add(JsonPrimitive("user:$password")) })
+        put("interfaceName", "wlan-secret-name")
+    }
+
     @Test
     fun `the file says what the core runs and what is set, never where or with what`() {
         val log = "core: dial 203.0.113.9:443 for DE 1 failed\ncore: trojan nl.example.net:443 auth $password\nfetch $subscription"
-        val out = Diagnostics.render("device test", Result.success(capabilities), state, log)
+        val out = Diagnostics.render("device test", Result.success(capabilities), Result.success(general), state, log)
 
         for (secret in listOf(uuid, password, subscription, "sub.example.com", "203.0.113.9", "nl.example.net", "ntp.example.org", "198.18.0.1/16", "0123456789abcdef")) {
             assertFalse("$secret leaked:\n$out", secret in out)
         }
         assertTrue(out, "== Core capabilities ==" in out && "\"implementation\": \"concord\"" in out && "\"trojan\"" in out)
+        assertTrue(out, "== Core in force ==" in out && "mode \"rule\"" in out && "unifiedDelay true" in out && "tcpConcurrent true" in out)
+        assertFalse(out, "wlan-secret-name" in out)
         assertTrue(out, "2 servers: " in out && "vless 1" in out && "trojan 1" in out)
         assertTrue(out, "1 subscriptions" in out)
         assertTrue(out, "core options changed: fakeIpRange, ntp, ntpServer" in out)
@@ -63,7 +74,8 @@ class DiagnosticsTest {
 
     @Test
     fun `a core that cannot answer still leaves a file to send`() {
-        val out = Diagnostics.render("device test", Result.failure(IllegalStateException("core stopped")), AppState(), "")
+        val stopped = Result.failure<JsonObject>(IllegalStateException("core stopped"))
+        val out = Diagnostics.render("device test", stopped, stopped, AppState(), "")
         assertTrue(out, "unavailable: core stopped" in out)
         assertTrue(out, "core options changed: none" in out)
         assertTrue(out, "0 servers" in out)

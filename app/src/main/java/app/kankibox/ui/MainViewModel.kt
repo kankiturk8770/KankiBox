@@ -313,21 +313,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         test(setOf(id))
     }
 
-    /** Writes the log to a file and hands its URI to [onReady], for the share sheet. */
-    /** The diagnostics file to send for help (`Diagnostics`): what the core runs, settings in counts, the log with addresses and keys hidden. */
+    /**
+     * The diagnostics file to send for help (`Diagnostics`), handed to [onReady] for the share sheet:
+     * what the core runs and has in force, settings in counts, the log with addresses and keys hidden.
+     */
     fun shareDiagnostics(onReady: (Uri) -> Unit) = action("log") {
-        val capabilities = try {
-            Result.success(graph.core.capabilities())
-        } catch (error: CoreCallException) {
-            AppLog.w("ui: core capabilities unavailable", error)
-            Result.failure(error)
-        } catch (error: CoreUnavailableException) {
-            AppLog.w("ui: core capabilities unavailable", error)
-            Result.failure(error)
-        }
-        val text = Diagnostics.render(logHeader(), capabilities, state.value, AppLog.export(""))
+        val capabilities = coreAnswer("capabilities") { graph.core.capabilities() }
+        val general = coreAnswer("general state") { graph.core.general() }
+        val text = Diagnostics.render(logHeader(), capabilities, general, state.value, AppLog.export(""))
         val uri = withContext(Dispatchers.IO) { LogFile.write(getApplication(), text) }
         onReady(uri)
+    }
+
+    /** [ask]'s answer, or why the core gave none (logged once here). */
+    private suspend fun coreAnswer(what: String, ask: suspend () -> JsonObject): Result<JsonObject> = try {
+        Result.success(ask())
+    } catch (error: CoreCallException) {
+        AppLog.w("ui: core $what unavailable", error)
+        Result.failure(error)
+    } catch (error: CoreUnavailableException) {
+        AppLog.w("ui: core $what unavailable", error)
+        Result.failure(error)
     }
 
     /** Device, app and core versions and the time: the first lines of a log that is sent. */
