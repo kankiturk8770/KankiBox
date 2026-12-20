@@ -2,13 +2,15 @@ package app.kankibox.ui
 
 import android.app.Application
 import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.kankibox.R
+import app.kankibox.app.describeDevice
 import app.kankibox.app.graph
 import app.kankibox.core.CoreCallException
 import app.kankibox.core.CoreUnavailableException
-import app.kankibox.core.LogEntry
 import app.kankibox.core.Traffic
 import app.kankibox.core.resubscribing
 import app.kankibox.importer.ImportException
@@ -16,6 +18,8 @@ import app.kankibox.importer.ShareText
 import app.kankibox.importer.SubscriptionFetcher
 import app.kankibox.model.Node
 import app.kankibox.model.Settings
+import app.kankibox.util.AppLog
+import app.kankibox.util.LogFile
 import app.kankibox.vpn.VpnControl
 import app.kankibox.vpn.VpnState
 import kotlinx.coroutines.CancellationException
@@ -26,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.getAndUpdate
@@ -36,9 +41,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.time.Instant
 
 /** The exit address a server gives, from Cloudflare's trace: IP and two-letter country. */
 data class ExitInfo(val ip: String, val country: String)
+
+/** A connection test through the tunnel: where traffic leaves and how long the request took. */
+data class ExitCheck(val exit: ExitInfo, val ms: Long)
 
 /** What another app sent to be imported; nothing is added until the user confirms it. */
 sealed interface PendingImport {
@@ -81,16 +90,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         .flatMapLatest { up -> if (up) graph.core.watchTraffic().resubscribing("traffic") else emptyFlow() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MS), null)
 
-    private val exitInfo = MutableStateFlow<ExitInfo?>(null)
-    val exit: StateFlow<ExitInfo?> = exitInfo.asStateFlow()
+    private val exitInfo = MutableStateFlow<ExitCheck?>(null)
+    val exit: StateFlow<ExitCheck?> = exitInfo.asStateFlow()
 
     private val pendingImport = MutableStateFlow<PendingImport?>(null)
     /** An import another app asked for, waiting for the user's yes or no. */
     val pending: StateFlow<PendingImport?> = pendingImport.asStateFlow()
-
-    private val logLines = MutableStateFlow<List<LogEntry>>(emptyList())
-    val logs: StateFlow<List<LogEntry>> = logLines.asStateFlow()
-    val logsPaused = MutableStateFlow(false)
 
     init {
         viewModelScope.launch {
@@ -99,26 +104,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refreshDueSubscriptions()
         }
         viewModelScope.launch {
-            vpn.collect { if (it !is VpnState.Connected) exitInfo.value = null }
+            // A test result belongs to one server's connection.
+            vpn.map { (it as? VpnState.Connected)?.node }.distinctUntilChanged().collect { exitInfo.value = null }
         }
-    }
-
-    /** Collects core logs while the logs screen is open. */
-    suspend fun followLogs() {
-        try {
-            graph.core.ensureReady()
-        } catch (error: CoreCallException) {
-            return say(error.message)
-        } catch (error: CoreUnavailableException) {
-            return say(text(R.string.error_core))
-        }
-        graph.core.watchLogs(state.value.settings.logLevel).resubscribing("logs").collect { entry ->
-            if (!logsPaused.value) logLines.update { (it + entry).takeLast(MAX_LOGS) }
-        }
-    }
-
-    fun clearLogs() {
-        logLines.value = emptyList()
     }
 
     // Connection
@@ -172,13 +160,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAutoSelect(on: Boolean) = launchSaving { graph.library.updateSettings { it.copy(autoSelect = on) } }
 
+    /** Tests the running connection: a request through the tunnel, timed, and the exit it left from. */
     fun probeExit() = action("exit") {
-        val vpnNow = vpn.value
-        if (vpnNow !is VpnState.Connected) return@action
+        if (vpn.value !is VpnState.Connected) return@action
+        exitInfo.value = null
+        val started = SystemClock.elapsedRealtime()
         graph.core.probeOutboundIp(PROXY_GROUP, listOf(TRACE_URL), PROBE_TIMEOUT_MS).fold(
-            onSuccess = { body -> exitInfo.value = parseTrace(body) ?: return@fold say(text(R.string.exit_unknown)) },
-            onFailure = { say(text(R.string.exit_failed, it.message.orEmpty())) },
+            onSuccess = { body ->
+                val exit = parseTrace(body)
+                if (exit == null) {
+                    AppLog.w("ui: connection test answered without an exit address")
+                    return@fold say(text(R.string.exit_unknown))
+                }
+                val ms = SystemClock.elapsedRealtime() - started
+                AppLog.i("ui: connection test ok in $ms ms, exit country ${exit.country.ifEmpty { "unknown" }}")
+                exitInfo.value = ExitCheck(exit, ms)
+            },
+            onFailure = { error ->
+                AppLog.w("ui: connection test failed", error)
+                say(text(R.string.exit_failed, error.message.orEmpty()))
+            },
         )
+    }
+
+    /** Tests the selected server's delay while disconnected (the status bar's tap). */
+    fun testSelected() {
+        val id = state.value.settings.selectedNodeId ?: return say(text(R.string.error_no_servers))
+        test(setOf(id))
+    }
+
+    /** Writes the log to a file and hands its URI to [onReady], for the share sheet. */
+    fun shareLogs(onReady: (Uri) -> Unit) = action("log") {
+        val uri = withContext(Dispatchers.IO) { LogFile.write(getApplication(), logHeader()) }
+        onReady(uri)
+    }
+
+    /** Device, app and core versions and the time: the first lines of a log that is sent. */
+    fun logHeader(): String = "${describeDevice()}\nexported ${Instant.now()}"
+
+    /** Android 13+ confirms a copy itself; older versions get a message. */
+    fun copied() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) say(text(R.string.copied))
     }
 
     // Servers
@@ -198,11 +220,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 getApplication<Application>().contentResolver.openInputStream(uri)?.use(ShareText::readCapped)
             } catch (error: IOException) {
-                android.util.Log.w("KankiBox", "ui: cannot read the opened file", error)
+                AppLog.w("ui: cannot read the opened file", error)
                 null
             } catch (error: SecurityException) {
                 // The app that shared the file took its permission back.
-                android.util.Log.w("KankiBox", "ui: no permission to read the opened file", error)
+                AppLog.w("ui: no permission to read the opened file", error)
                 null
             } ?: throw ImportException(text(R.string.error_file))
         }
@@ -286,6 +308,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Runs [block] with [flag] marked busy; every expected failure becomes a message, nothing is swallowed. */
     private fun action(flag: String?, block: suspend () -> Unit) {
         if (flag != null && flag in busyFlags.value) return
+        val name = flag?.substringBefore(':') ?: "save"
         viewModelScope.launch {
             if (flag != null) busyFlags.update { it + flag }
             try {
@@ -293,12 +316,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: ImportException) {
+                AppLog.w("ui: $name failed", error)
                 say(error.message.orEmpty())
             } catch (error: CoreCallException) {
+                AppLog.e("ui: $name failed in the core", error)
                 say(error.message)
             } catch (error: CoreUnavailableException) {
+                AppLog.e("ui: $name failed, the core is not running", error)
                 say(text(R.string.error_core))
             } catch (error: IOException) {
+                AppLog.e("ui: $name failed to save", error)
                 say(text(R.string.error_save, error.message.orEmpty()))
             } finally {
                 if (flag != null) busyFlags.update { it - flag }
@@ -307,7 +334,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun say(message: String) {
-        if (messageQueue.trySend(message).isFailure) android.util.Log.w("KankiBox", "ui: message dropped")
+        if (messageQueue.trySend(message).isFailure) AppLog.w("ui: message dropped: $message")
     }
 
     private fun text(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
@@ -320,7 +347,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         const val DEEP_LINK_SCHEME = "kankibox"
         const val TRACE_URL = "https://www.cloudflare.com/cdn-cgi/trace"
         const val PROBE_TIMEOUT_MS = 8_000L
-        const val MAX_LOGS = 1000
         const val MAX_NAME = 64
         private const val MESSAGES = 16
         private const val STOP_MS = 5_000L

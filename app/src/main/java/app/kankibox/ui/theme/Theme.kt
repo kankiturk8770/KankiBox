@@ -1,76 +1,136 @@
 package app.kankibox.ui.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 
-/** AMOLED palette: true black, frosted white glass, a cyan→violet accent. */
-object Kanki {
-    val Black = Color(0xFF000000)
-    val Glass = Color(0x0FFFFFFF)
-    val GlassStrong = Color(0x1AFFFFFF)
-    val GlassEdge = Color(0x1FFFFFFF)
-    val Text = Color(0xFFF4F4F5)
-    val TextDim = Color(0xFFA1A1AA)
-    val TextFaint = Color(0xFF71717A)
-    val Cyan = Color(0xFF22D3EE)
-    val Violet = Color(0xFFA78BFA)
-    val Green = Color(0xFF34D399)
-    val Amber = Color(0xFFFBBF24)
-    val Red = Color(0xFFF87171)
-    val Accent = Brush.linearGradient(listOf(Cyan, Violet))
-    val Live = Brush.linearGradient(listOf(Green, Cyan))
-    val Edge = Brush.linearGradient(listOf(Color(0x33FFFFFF), Color(0x0AFFFFFF), Color(0x26FFFFFF)))
+/** How the app picks light or dark. */
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-    /** Delay colors: fast, usable, slow, dead. */
-    fun delayColor(ms: Int): Color = when {
-        ms <= 0 -> Red
-        ms < 300 -> Green
-        ms < 800 -> Amber
-        else -> Red
+/** Colors with a meaning beyond Material's roles: delays, the protocol line, the connect button. */
+@Immutable
+data class KankiColors(
+    val delayGood: Color,
+    val delayFair: Color,
+    val delayBad: Color,
+    val protocol: Color,
+    val connectOn: Color,
+    val connectOff: Color,
+    val warning: Color,
+) {
+    /** A delay in milliseconds as fast, usable or slow; zero or less is a failed test. */
+    fun delay(ms: Int): Color = when {
+        ms <= 0 -> delayBad
+        ms < SLOW_MS -> delayGood
+        ms < BAD_MS -> delayFair
+        else -> delayBad
+    }
+
+    private companion object {
+        const val SLOW_MS = 500
+        const val BAD_MS = 1200
     }
 }
 
-private val colors = darkColorScheme(
-    primary = Kanki.Cyan,
-    onPrimary = Kanki.Black,
-    secondary = Kanki.Violet,
-    onSecondary = Kanki.Black,
-    background = Kanki.Black,
-    onBackground = Kanki.Text,
-    surface = Kanki.Black,
-    onSurface = Kanki.Text,
-    surfaceVariant = Color(0xFF111114),
-    onSurfaceVariant = Kanki.TextDim,
-    surfaceContainer = Color(0xFF0C0C0F),
-    surfaceContainerHigh = Color(0xFF141418),
-    surfaceContainerHighest = Color(0xFF1B1B20),
-    surfaceContainerLow = Color(0xFF08080A),
-    outline = Kanki.GlassEdge,
-    outlineVariant = Color(0x14FFFFFF),
-    error = Kanki.Red,
-    onError = Kanki.Black,
+private val Teal = Color(0xFF00897B)
+private val TealLight = Color(0xFF4DD0C1)
+
+private val LightColors = lightColorScheme(
+    primary = Color(0xFF1B1B1F),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFE4E4EA),
+    onPrimaryContainer = Color(0xFF1B1B1F),
+    secondary = Teal,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFCDEDE8),
+    onSecondaryContainer = Color(0xFF00201C),
+    tertiary = Teal,
+    onTertiary = Color.White,
+    background = Color.White,
+    onBackground = Color(0xFF1B1B1F),
+    surface = Color.White,
+    onSurface = Color(0xFF1B1B1F),
+    surfaceVariant = Color(0xFFE6E6EB),
+    onSurfaceVariant = Color(0xFF5E5E66),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF7F7F9),
+    surfaceContainer = Color(0xFFF2F2F5),
+    surfaceContainerHigh = Color(0xFFECECF0),
+    surfaceContainerHighest = Color(0xFFE6E6EB),
+    outline = Color(0xFF8E8E96),
+    outlineVariant = Color(0xFFDADADF),
+    error = Color(0xFFC62828),
+    onError = Color.White,
 )
 
-private val type = Typography().run {
-    copy(
-        headlineLarge = headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-        headlineMedium = headlineMedium.copy(fontWeight = FontWeight.Bold),
-        titleLarge = titleLarge.copy(fontWeight = FontWeight.SemiBold),
-        titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        labelSmall = labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp),
-    )
-}
+private val DarkColors = darkColorScheme(
+    primary = Color(0xFFE3E3E8),
+    onPrimary = Color(0xFF1C1B1F),
+    primaryContainer = Color(0xFF3A3940),
+    onPrimaryContainer = Color(0xFFE3E3E8),
+    secondary = TealLight,
+    onSecondary = Color(0xFF00201C),
+    secondaryContainer = Color(0xFF00504A),
+    onSecondaryContainer = Color(0xFFB2F0E7),
+    tertiary = TealLight,
+    onTertiary = Color(0xFF00201C),
+    background = Color(0xFF1C1B1F),
+    onBackground = Color(0xFFE6E1E5),
+    surface = Color(0xFF1C1B1F),
+    onSurface = Color(0xFFE6E1E5),
+    surfaceVariant = Color(0xFF36353B),
+    onSurfaceVariant = Color(0xFFB4B2BA),
+    surfaceContainerLowest = Color(0xFF151418),
+    surfaceContainerLow = Color(0xFF201F24),
+    surfaceContainer = Color(0xFF242329),
+    surfaceContainerHigh = Color(0xFF2B2A30),
+    surfaceContainerHighest = Color(0xFF36353B),
+    outline = Color(0xFF8E8C95),
+    outlineVariant = Color(0xFF45444B),
+    error = Color(0xFFFF8A80),
+    onError = Color(0xFF3B0907),
+)
 
+private val LightKanki = KankiColors(
+    delayGood = Color(0xFF009966),
+    delayFair = Color(0xFFB7791F),
+    delayBad = Color(0xFFE0115F),
+    protocol = Teal,
+    connectOn = Teal,
+    connectOff = Color(0xFF8E8E96),
+    warning = Color(0xFFB7791F),
+)
+
+private val DarkKanki = KankiColors(
+    delayGood = Color(0xFF34D399),
+    delayFair = Color(0xFFFBBF24),
+    delayBad = Color(0xFFFF5C93),
+    protocol = TealLight,
+    connectOn = Teal,
+    connectOff = Color(0xFF5E5D66),
+    warning = Color(0xFFFBBF24),
+)
+
+private val LocalKankiColors = staticCompositionLocalOf { LightKanki }
+
+/** The app's semantic colors for the current light or dark theme. */
+val MaterialTheme.kanki: KankiColors
+    @Composable get() = LocalKankiColors.current
+
+/** Tabular digits, so speeds and timers do not jump as they change. */
 val Mono = TextStyle(fontFeatureSettings = "tnum")
 
 @Composable
-fun KankiTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colors, typography = type, content = content)
+fun KankiTheme(dark: Boolean, content: @Composable () -> Unit) {
+    val scheme: ColorScheme = if (dark) DarkColors else LightColors
+    CompositionLocalProvider(LocalKankiColors provides if (dark) DarkKanki else LightKanki) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
 }

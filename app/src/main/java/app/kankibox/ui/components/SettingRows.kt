@@ -3,9 +3,11 @@ package app.kankibox.ui.components
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -26,35 +28,57 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.kankibox.R
-import app.kankibox.ui.theme.Kanki
+
+/** The header over a group of settings, in the accent color. */
+@Composable
+fun SectionHeader(title: String) {
+    Text(
+        title,
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.secondary,
+    )
+}
 
 @Composable
-fun SettingRow(title: String, summary: String? = null, onClick: (() -> Unit)? = null, trailing: @Composable (() -> Unit)? = null) {
+fun SettingRow(
+    title: String,
+    summary: String? = null,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    val alpha = if (enabled) 1f else DISABLED_ALPHA
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (!summary.isNullOrEmpty()) Text(summary, style = MaterialTheme.typography.bodySmall, color = Kanki.TextDim)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+            if (!summary.isNullOrEmpty()) {
+                Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
+            }
         }
-        trailing?.invoke()
+        if (trailing != null) {
+            Spacer(Modifier.width(12.dp))
+            trailing()
+        }
     }
 }
 
 @Composable
 fun SwitchRow(title: String, summary: String? = null, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    SettingRow(title, summary, onClick = if (enabled) ({ onChange(!checked) }) else null) {
+    SettingRow(title, summary, enabled, onClick = { onChange(!checked) }) {
         Switch(checked, onChange, enabled = enabled)
     }
 }
 
 @Composable
-fun RowDivider() = HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = Kanki.Glass)
+fun RowDivider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
 /** A value edited in a dialog; [validate] returns an error message or null, and Save waits for null. */
 @Composable
@@ -74,7 +98,6 @@ fun EditRow(
     val error = validate(text)
     AlertDialog(
         { editing = false },
-        containerColor = Kanki.Black,
         title = { Text(title) },
         text = {
             OutlinedTextField(
@@ -98,12 +121,14 @@ fun <T> ChoiceRow(title: String, options: List<T>, selected: T, label: @Composab
     if (!open) return
     AlertDialog(
         { open = false },
-        containerColor = Kanki.Black,
         title = { Text(title) },
         text = {
             Column {
                 options.forEach { option ->
-                    Row(Modifier.fillMaxWidth().clickable { onSelect(option); open = false }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onSelect(option); open = false }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         RadioButton(option == selected, { onSelect(option); open = false })
                         Text(label(option))
                     }
@@ -113,3 +138,8 @@ fun <T> ChoiceRow(title: String, options: List<T>, selected: T, label: @Composab
         confirmButton = { TextButton({ open = false }) { Text(stringResource(R.string.close)) } },
     )
 }
+
+private const val DISABLED_ALPHA = 0.38f
+
+/** Addresses and lists isolated left to right, so they keep their order in Persian. */
+fun ltr(text: String): String = "\u2066$text\u2069"

@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -13,7 +14,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.kankibox.R
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.WriterException
@@ -33,7 +36,11 @@ fun qrBitmap(text: String): Bitmap? {
 
 @Composable
 fun QrImage(text: String, modifier: Modifier = Modifier) {
-    val bitmap = remember(text) { qrBitmap(text) } ?: return
+    val bitmap = remember(text) { qrBitmap(text) }
+    if (bitmap == null) {
+        Text(stringResource(R.string.qr_too_long), modifier)
+        return
+    }
     Image(
         bitmap.asImageBitmap(), null,
         modifier.size(260.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(8.dp),

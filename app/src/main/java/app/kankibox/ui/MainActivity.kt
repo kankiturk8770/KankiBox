@@ -5,21 +5,26 @@ import android.app.LocaleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.Configuration
+import android.graphics.Color
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.core.content.edit
-import app.kankibox.R
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import app.kankibox.model.Language
 import app.kankibox.ui.theme.KankiTheme
-import java.util.Locale
+import app.kankibox.ui.theme.ThemeMode
 
 /** The single activity: hosts the Compose UI and owns the system prompts (VPN, notifications). */
 class MainActivity : ComponentActivity() {
@@ -32,7 +37,7 @@ class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun attachBaseContext(base: Context) {
-        super.attachBaseContext(LanguagePrefs.wrap(base))
+        super.attachBaseContext(UiPrefs.wrap(base))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,8 +45,24 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         askNotifications()
         setContent {
-            KankiTheme {
-                KankiApp(model, onConnect = ::connect, onLanguage = ::setLanguage)
+            var theme by remember { mutableStateOf(UiPrefs.theme(this)) }
+            val dark = when (theme) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            // Status and navigation bar icons follow the app's theme, not the system's.
+            DisposableEffect(dark) {
+                val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose { }
+            }
+            KankiTheme(dark) {
+                KankiApp(
+                    model,
+                    onConnect = ::connect,
+                    ui = UiChoices(theme, { choice -> UiPrefs.saveTheme(this, choice); theme = choice }, UiPrefs.language(this), ::setLanguage),
+                )
             }
         }
         handle(intent)
@@ -82,7 +103,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setLanguage(language: Language) {
-        LanguagePrefs.save(this, language)
+        UiPrefs.saveLanguage(this, language)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             getSystemService(LocaleManager::class.java).applicationLocales =
                 language.tag?.let(LocaleList::forLanguageTags) ?: LocaleList.getEmptyLocaleList()
@@ -94,44 +115,4 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_CONNECT = "app.kankibox.CONNECT"
     }
-}
-
-/** The UI language, kept in plain preferences because it is needed before anything else loads. */
-object LanguagePrefs {
-    private const val FILE = "ui"
-    private const val KEY = "language"
-
-    fun save(context: Context, language: Language) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit { putString(KEY, language.name) }
-    }
-
-    fun load(context: Context): Language {
-        val name = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, null)
-        return Language.entries.firstOrNull { it.name == name } ?: Language.SYSTEM
-    }
-
-    /** Below Android 13 the app applies its language itself. */
-    fun wrap(base: Context): Context {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return base
-        val tag = load(base).tag ?: return base
-        val config = Configuration(base.resources.configuration)
-        val locale = Locale.forLanguageTag(tag)
-        config.setLocale(locale)
-        config.setLayoutDirection(locale)
-        return base.createConfigurationContext(config)
-    }
-}
-
-val Language.tag: String?
-    get() = when (this) {
-        Language.SYSTEM -> null
-        Language.FA -> "fa"
-        Language.EN -> "en"
-    }
-
-/** The string the UI shows for a language, in that language. */
-fun Language.label(context: Context): String = when (this) {
-    Language.SYSTEM -> context.getString(R.string.language_system)
-    Language.FA -> "فارسی"
-    Language.EN -> "English"
 }

@@ -2,29 +2,16 @@
 <resources>
     <string name="notification_channel">وضعیت VPN</string>
 
-    <string name="tab_home">خانه</string>
-    <string name="tab_servers">سرورها</string>
-    <string name="tab_settings">تنظیمات</string>
-    <string name="tab_logs">لاگ‌ها</string>
 
     <string name="state_idle">قطع</string>
     <string name="state_connecting">در حال اتصال…</string>
-    <string name="state_connected">وصل</string>
     <string name="state_connected_to">وصل · %1$s</string>
     <string name="state_disconnecting">در حال قطع…</string>
     <string name="state_failed">اتصال ناموفق بود</string>
     <string name="action_connect">اتصال</string>
     <string name="action_disconnect">قطع اتصال</string>
 
-    <string name="home_server">سرور</string>
-    <string name="home_no_server">هنوز سروری نیست — یکی اضافه کن</string>
     <string name="auto_select">خودکار (سریع‌ترین)</string>
-    <string name="auto_select_hint">همیشه از سریع‌ترین سرور استفاده کن</string>
-    <string name="upload">آپلود</string>
-    <string name="download">دانلود</string>
-    <string name="exit_ip">IP خروجی</string>
-    <string name="exit_tap">برای بررسی بزن</string>
-    <string name="exit_offline">برای دیدن IP خروجی وصل شو</string>
     <string name="exit_unknown">IP خروجی خوانده نشد</string>
     <string name="exit_failed">بررسی IP خروجی ناموفق بود: %1$s</string>
 
@@ -46,7 +33,7 @@
     <string name="test">تست پینگ</string>
     <string name="share_qr">نمایش کد QR</string>
     <string name="copy_link">کپی لینک</string>
-    <string name="share">اشتراک‌گذاری…</string>
+    <string name="share">اشتراک‌گذاری</string>
     <string name="rename">تغییر نام</string>
     <string name="delete">حذف</string>
     <string name="delete_confirm">«%1$s» حذف شود؟</string>
@@ -56,15 +43,10 @@
     <string name="empty_body">لینک بچسبان (vless، vmess، trojan، ss، hysteria2، tuic، wireguard، masque…)، کد QR اسکن کن، فایل ‎.conf‎ باز کن یا ساب اضافه کن.</string>
 
     <string name="import_clipboard">چسباندن از کلیپ‌بورد</string>
-    <string name="import_clipboard_hint">لینک، ساب، WireGuard/AmneziaWG، JSON ایکس‌ری، YAML کلش</string>
     <string name="import_qr">اسکن کد QR</string>
-    <string name="import_qr_hint">با دوربین</string>
     <string name="import_file">باز کردن فایل</string>
-    <string name="import_file_hint">‎.conf‎، ‎.json‎، ‎.yaml‎ یا فایل متنی لینک‌ها</string>
     <string name="import_subscription">افزودن ساب</string>
-    <string name="import_subscription_hint">لینک https:// که سرورها را می‌دهد و به‌روز می‌کند</string>
     <string name="import_text">نوشتن یا چسباندن متن</string>
-    <string name="import_text_hint">یک یا چند لینک، یا یک کانفیگ کامل</string>
     <string name="import_text_label">لینک‌ها یا کانفیگ</string>
     <string name="import_action">وارد کردن</string>
     <string name="import_confirm_title">این وارد شود؟</string>
@@ -141,17 +123,54 @@
     <string name="language_system">پیش‌فرض سیستم</string>
     <string name="log_level">سطح لاگ</string>
 
-    <string name="section_about">درباره</string>
     <string name="about_core">هسته Concord نسخه %1$s</string>
     <string name="source_code">کد منبع</string>
     <string name="license">مجوز</string>
     <string name="license_body">GPL-3.0. ساخته‌شده بر پایه هسته Concord.</string>
 
-    <string name="logs_empty">هنوز لاگی نیست. برای دیدن لاگ هسته وصل شو.</string>
+    <string name="logs_empty">هنوز لاگی نیست.</string>
     <string name="pause">توقف</string>
     <string name="resume">ادامه</string>
     <string name="copy">کپی</string>
     <string name="clear">پاک کردن</string>
+
+    <string name="menu">منو</string>
+    <string name="settings">تنظیمات</string>
+    <string name="logs">لاگ‌ها</string>
+    <string name="about">درباره</string>
+    <string name="drawer_version">نسخه %1$s</string>
+    <string name="selected_server">انتخاب‌شده</string>
+    <string name="delay_testing">در حال تست…</string>
+    <string name="delay_timeout">پاسخ نداد</string>
+    <string name="delay_failed">ناموفق</string>
+    <string name="share_send">فرستادن به…</string>
+    <string name="qr_too_long">برای کد QR خیلی بلند است. لینک را کپی یا اشتراک‌گذاری کن.</string>
+    <string name="copied">کپی شد</string>
+    <string name="no_server_selected">سروری انتخاب نشده</string>
+    <string name="status_idle">وصل نیست</string>
+    <string name="status_connected">وصل · %1$s</string>
+    <string name="status_testing">در حال تست اتصال…</string>
+    <string name="status_exit">%1$d میلی‌ثانیه · خروجی %2$s %3$s</string>
+    <string name="status_tap_to_test">برای تست اتصال اینجا بزن</string>
+    <string name="status_testing_server">%1$s · در حال تست…</string>
+    <string name="auto_select_menu">انتخاب خودکار سریع‌ترین</string>
+    <string name="update_subscriptions">به‌روزرسانی ساب‌ها</string>
+    <string name="no_matches">سروری پیدا نشد</string>
+    <string name="group_empty">این گروه سروری ندارد</string>
+    <string name="theme">پوسته</string>
+    <string name="theme_system">پیش‌فرض سیستم</string>
+    <string name="theme_light">روشن</string>
+    <string name="theme_dark">تیره</string>
+    <string name="log_filter">فیلتر</string>
+    <string name="log_filter_all">همه</string>
+    <string name="log_filter_info">اطلاعات و بالاتر</string>
+    <string name="log_filter_warn">هشدارها و خطاها</string>
+    <string name="log_filter_error">فقط خطاها</string>
+    <string name="share_log">اشتراک‌گذاری فایل لاگ</string>
+    <string name="about_version">نسخه %1$s (%2$d)</string>
+    <string name="about_core_title">هسته</string>
+    <string name="about_device">دستگاه</string>
+    <string name="camera_failed">دوربین باز نشد.</string>
 
     <string name="camera_needed">برای اسکن کد QR دوربین لازم است.</string>
     <string name="allow">اجازه</string>
@@ -194,5 +213,9 @@
     <plurals name="imported_servers_skipped">
         <item quantity="one">%1$d سرور اضافه شد؛ %2$d مورد کنار گذاشته شد (%3$s)</item>
         <item quantity="other">%1$d سرور اضافه شد؛ %2$d مورد کنار گذاشته شد (%3$s)</item>
+    </plurals>
+    <plurals name="delete_shown_confirm">
+        <item quantity="one">%1$d سرور نمایش‌داده‌شده حذف شود؟</item>
+        <item quantity="other">%1$d سرور نمایش‌داده‌شده حذف شوند؟</item>
     </plurals>
 </resources>

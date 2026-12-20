@@ -3,29 +3,16 @@
     <string name="app_name" translatable="false">KankiBox</string>
     <string name="notification_channel">VPN status</string>
 
-    <string name="tab_home">Home</string>
-    <string name="tab_servers">Servers</string>
-    <string name="tab_settings">Settings</string>
-    <string name="tab_logs">Logs</string>
 
     <string name="state_idle">Disconnected</string>
     <string name="state_connecting">Connecting…</string>
-    <string name="state_connected">Connected</string>
     <string name="state_connected_to">Connected · %1$s</string>
     <string name="state_disconnecting">Disconnecting…</string>
     <string name="state_failed">Connection failed</string>
     <string name="action_connect">Connect</string>
     <string name="action_disconnect">Disconnect</string>
 
-    <string name="home_server">SERVER</string>
-    <string name="home_no_server">No server yet — add one</string>
     <string name="auto_select">Auto (fastest)</string>
-    <string name="auto_select_hint">Always use the fastest server</string>
-    <string name="upload">UPLOAD</string>
-    <string name="download">DOWNLOAD</string>
-    <string name="exit_ip">EXIT IP</string>
-    <string name="exit_tap">Tap to check</string>
-    <string name="exit_offline">Connect to see your exit IP</string>
     <string name="exit_unknown">The exit IP could not be read</string>
     <string name="exit_failed">Exit IP check failed: %1$s</string>
 
@@ -47,7 +34,7 @@
     <string name="test">Test delay</string>
     <string name="share_qr">Show QR code</string>
     <string name="copy_link">Copy link</string>
-    <string name="share">Share…</string>
+    <string name="share">Share</string>
     <string name="rename">Rename</string>
     <string name="delete">Delete</string>
     <string name="delete_confirm">Delete “%1$s”?</string>
@@ -57,15 +44,10 @@
     <string name="empty_body">Paste a link (vless, vmess, trojan, ss, hysteria2, tuic, wireguard, masque…), scan a QR code, open a .conf file or add a subscription.</string>
 
     <string name="import_clipboard">Paste from clipboard</string>
-    <string name="import_clipboard_hint">Links, subscriptions, WireGuard/AmneziaWG, Xray JSON, Clash YAML</string>
     <string name="import_qr">Scan QR code</string>
-    <string name="import_qr_hint">Use the camera</string>
     <string name="import_file">Open a file</string>
-    <string name="import_file_hint">.conf, .json, .yaml or a text file of links</string>
     <string name="import_subscription">Add subscription</string>
-    <string name="import_subscription_hint">An https:// link that lists servers and updates them</string>
     <string name="import_text">Type or paste text</string>
-    <string name="import_text_hint">One or many links, or a whole config</string>
     <string name="import_text_label">Links or config</string>
     <string name="import_action">Import</string>
     <string name="import_confirm_title">Import this?</string>
@@ -142,17 +124,54 @@
     <string name="language_system">System default</string>
     <string name="log_level">Log level</string>
 
-    <string name="section_about">About</string>
     <string name="about_core">Concord core %1$s</string>
     <string name="source_code">Source code</string>
     <string name="license">License</string>
     <string name="license_body">GPL-3.0. Built on the Concord core.</string>
 
-    <string name="logs_empty">No log lines yet. Connect to see the core\'s log.</string>
+    <string name="logs_empty">No log lines yet.</string>
     <string name="pause">Pause</string>
     <string name="resume">Resume</string>
     <string name="copy">Copy</string>
     <string name="clear">Clear</string>
+
+    <string name="menu">Menu</string>
+    <string name="settings">Settings</string>
+    <string name="logs">Logs</string>
+    <string name="about">About</string>
+    <string name="drawer_version">Version %1$s</string>
+    <string name="selected_server">Selected</string>
+    <string name="delay_testing">testing…</string>
+    <string name="delay_timeout">timeout</string>
+    <string name="delay_failed">failed</string>
+    <string name="share_send">Send to…</string>
+    <string name="qr_too_long">Too long for a QR code. Copy or share the link instead.</string>
+    <string name="copied">Copied</string>
+    <string name="no_server_selected">No server selected</string>
+    <string name="status_idle">Not connected</string>
+    <string name="status_connected">Connected · %1$s</string>
+    <string name="status_testing">Testing the connection…</string>
+    <string name="status_exit">%1$d ms · exit %2$s %3$s</string>
+    <string name="status_tap_to_test">Tap here to test the connection</string>
+    <string name="status_testing_server">%1$s · testing…</string>
+    <string name="auto_select_menu">Auto-select fastest</string>
+    <string name="update_subscriptions">Update subscriptions</string>
+    <string name="no_matches">No matching servers</string>
+    <string name="group_empty">No servers in this group</string>
+    <string name="theme">Theme</string>
+    <string name="theme_system">System default</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="log_filter">Filter</string>
+    <string name="log_filter_all">Everything</string>
+    <string name="log_filter_info">Info and above</string>
+    <string name="log_filter_warn">Warnings and errors</string>
+    <string name="log_filter_error">Errors only</string>
+    <string name="share_log">Share log file</string>
+    <string name="about_version">Version %1$s (%2$d)</string>
+    <string name="about_core_title">Core</string>
+    <string name="about_device">Device</string>
+    <string name="camera_failed">The camera could not be opened.</string>
 
     <string name="camera_needed">The camera is needed to scan QR codes.</string>
     <string name="allow">Allow</string>
@@ -195,5 +214,9 @@
     <plurals name="imported_servers_skipped">
         <item quantity="one">Added %1$d server; %2$d left out (%3$s)</item>
         <item quantity="other">Added %1$d servers; %2$d left out (%3$s)</item>
+    </plurals>
+    <plurals name="delete_shown_confirm">
+        <item quantity="one">Delete the %1$d server shown?</item>
+        <item quantity="other">Delete the %1$d servers shown?</item>
     </plurals>
 </resources>
