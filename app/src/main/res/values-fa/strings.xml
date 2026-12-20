@@ -67,6 +67,8 @@
     <string name="import_text_hint">یک یا چند لینک، یا یک کانفیگ کامل</string>
     <string name="import_text_label">لینک‌ها یا کانفیگ</string>
     <string name="import_action">وارد کردن</string>
+    <string name="import_confirm_title">این وارد شود؟</string>
+    <string name="import_confirm_body">یک برنامهٔ دیگر این را برای KankiBox فرستاده. فقط اگر به منبعش اعتماد دارید اضافه‌اش کنید.</string>
 
     <string name="subscriptions">ساب‌ها</string>
     <string name="no_subscriptions">هنوز سابی نداری</string>

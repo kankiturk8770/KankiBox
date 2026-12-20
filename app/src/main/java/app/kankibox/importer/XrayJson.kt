@@ -11,7 +11,6 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -236,7 +235,7 @@ object XrayJson {
                 xhttp?.str("mode")?.let { put("mode", it) }
                 val extra = xhttp?.objOf("extra")
                 extra?.str("xPaddingBytes")?.let { put("x-padding-bytes", it) }
-                extra?.get("noGRPCHeader")?.jsonPrimitive?.booleanOrNull?.let { put("no-grpc-header", it) }
+                extra?.bool("noGRPCHeader")?.let { put("no-grpc-header", it) }
                 extra?.str("scMaxEachPostBytes")?.let { put("sc-max-each-post-bytes", it) }
                 extra?.str("scMinPostsIntervalMs")?.let { put("sc-min-posts-interval-ms", it) }
             }
@@ -247,7 +246,7 @@ object XrayJson {
                 put("tls", true)
                 tls?.str("serverName")?.let { put(sniKey, it) }
                 tls?.str("fingerprint")?.let { put("client-fingerprint", it) }
-                if (tls?.get("allowInsecure")?.jsonPrimitive?.booleanOrNull == true) put("skip-cert-verify", true)
+                if (tls?.bool("allowInsecure") == true) put("skip-cert-verify", true)
                 strings(tls?.get("alpn")).takeIf { it.isNotEmpty() }?.let { alpn ->
                     putJsonArray("alpn") { alpn.forEach { add(JsonPrimitive(it)) } }
                 }
@@ -296,6 +295,8 @@ object XrayJson {
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
     private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
+
+    private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
 
     private fun JsonObject.objOf(key: String): JsonObject? = this[key] as? JsonObject
 

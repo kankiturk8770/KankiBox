@@ -111,6 +111,29 @@ class ParsersTest {
     }
 
     @Test
+    fun `xray json with wrongly typed flags imports instead of crashing`() {
+        // Hand-edited configs put objects or arrays where Xray takes a boolean; such a flag reads as unset.
+        val config = Samples.XRAY_REALITY_XHTTP.replace("\"security\": \"reality\"", "\"security\": \"tls\", \"tlsSettings\": {\"allowInsecure\": {}}")
+            .replace("\"xhttpSettings\": {", "\"xhttpSettings\": {\"extra\": {\"noGRPCHeader\": [true]}, ")
+        assertTrue(config.contains("\"noGRPCHeader\": [true]") && config.contains("\"allowInsecure\": {}"))
+        val proxy = XrayJson.parse(config).first.single()
+        assertNull(proxy["xhttp-opts"]!!.jsonObject["no-grpc-header"])
+        assertNull(proxy["skip-cert-verify"])
+    }
+
+    @Test
+    fun `node fields holding the wrong kind of value read as unset`() {
+        val node = Node("1", "n", buildJsonObject {
+            put("type", "vless"); putJsonObject("port") { put("x", 1) }; putJsonObject("tls") { }; put("udp", JsonArray(emptyList()))
+            putJsonObject("network") { }
+        })
+        assertEquals(0, node.port)
+        assertEquals("none", node.security)
+        assertFalse(node.supportsUdp)
+        assertEquals("tcp", node.transport)
+    }
+
+    @Test
     fun `wireguard link in v2rayNG's format becomes the same proxy as a conf file`() {
         val proxy = WireGuardLink.parse(Samples.WIREGUARD_LINK)
         assertEquals("wireguard", proxy.str("type"))

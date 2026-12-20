@@ -52,14 +52,17 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    /** Links, shared text and opened files all go to the importer; the tile's request connects. */
+    /**
+     * Links, shared text and opened files wait for the user to confirm them: any app can send
+     * them, and a server or subscription must never be added behind the user's back. The tile's
+     * request connects.
+     */
     private fun handle(intent: Intent?) {
         when (intent?.action) {
             ACTION_CONNECT -> connect()
-            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let(model::importText)
-            Intent.ACTION_VIEW -> {
-                val data = intent.data ?: return
-                if (data.scheme == "content" || data.scheme == "file") model.importFile(data) else model.importDeepLink(data)
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let { model.offerImport(PendingImport.Text(it)) }
+            Intent.ACTION_VIEW -> intent.data?.let { data ->
+                model.offerImport(if (data.scheme == "content" || data.scheme == "file") PendingImport.File(data) else PendingImport.Link(data))
             }
         }
         intent?.action = null

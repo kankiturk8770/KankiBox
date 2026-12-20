@@ -23,13 +23,16 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.automirrored.rounded.Subject
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.kankibox.R
 import app.kankibox.model.Language
@@ -100,6 +104,27 @@ fun KankiApp(model: MainViewModel, onConnect: () -> Unit, onLanguage: (Language)
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (page == null) 88.dp else 16.dp))
     }
+    ConfirmImport(model)
+}
+
+/** Asks before adding what another app sent: a link, a subscription, shared text or a file. */
+@Composable
+private fun ConfirmImport(model: MainViewModel) {
+    val pending by model.pending.collectAsState()
+    val item = pending ?: return
+    AlertDialog(
+        model::dismissImport,
+        containerColor = Kanki.Black,
+        title = { Text(stringResource(R.string.import_confirm_title)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.import_confirm_body), color = Kanki.TextFaint)
+                Text(item.preview, Modifier.padding(top = 8.dp), maxLines = 6, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(model::confirmImport) { Text(stringResource(R.string.import_action)) } },
+        dismissButton = { TextButton(model::dismissImport) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 /** A floating glass tab bar. */

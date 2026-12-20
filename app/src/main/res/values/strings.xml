@@ -68,6 +68,8 @@
     <string name="import_text_hint">One or many links, or a whole config</string>
     <string name="import_text_label">Links or config</string>
     <string name="import_action">Import</string>
+    <string name="import_confirm_title">Import this?</string>
+    <string name="import_confirm_body">Another app sent this to KankiBox. Add it only if you trust where it came from.</string>
 
     <string name="subscriptions">Subscriptions</string>
     <string name="no_subscriptions">No subscriptions yet</string>

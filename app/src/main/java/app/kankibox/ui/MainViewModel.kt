@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -38,6 +39,28 @@ import java.io.IOException
 
 /** The exit address a server gives, from Cloudflare's trace: IP and two-letter country. */
 data class ExitInfo(val ip: String, val country: String)
+
+/** What another app sent to be imported; nothing is added until the user confirms it. */
+sealed interface PendingImport {
+    /** What the user is shown: the link, subscription URL, text or file name, shortened. */
+    val preview: String
+
+    data class Text(val text: String) : PendingImport {
+        override val preview get() = text.trim().take(PREVIEW_CHARS)
+    }
+
+    data class Link(val uri: Uri) : PendingImport {
+        override val preview get() = (uri.getQueryParameter("url") ?: uri.getQueryParameter("data") ?: uri.toString()).take(PREVIEW_CHARS)
+    }
+
+    data class File(val uri: Uri) : PendingImport {
+        override val preview get() = (uri.lastPathSegment ?: uri.toString()).take(PREVIEW_CHARS)
+    }
+
+    private companion object {
+        const val PREVIEW_CHARS = 200
+    }
+}
 
 /** Screen state and every action the UI can take; each one ends in a message or a state change. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -60,6 +83,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val exitInfo = MutableStateFlow<ExitInfo?>(null)
     val exit: StateFlow<ExitInfo?> = exitInfo.asStateFlow()
+
+    private val pendingImport = MutableStateFlow<PendingImport?>(null)
+    /** An import another app asked for, waiting for the user's yes or no. */
+    val pending: StateFlow<PendingImport?> = pendingImport.asStateFlow()
 
     private val logLines = MutableStateFlow<List<LogEntry>>(emptyList())
     val logs: StateFlow<List<LogEntry>> = logLines.asStateFlow()
@@ -103,11 +130,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun permissionDenied() = say(text(R.string.error_permission))
 
+    /** Links, shared text and files from other apps wait here until the user confirms them. */
+    fun offerImport(item: PendingImport) {
+        pendingImport.value = item
+    }
+
+    fun confirmImport() {
+        when (val item = pendingImport.getAndUpdate { null }) {
+            is PendingImport.Text -> importText(item.text)
+            is PendingImport.Link -> importDeepLink(item.uri)
+            is PendingImport.File -> importFile(item.uri)
+            null -> Unit
+        }
+    }
+
+    fun dismissImport() {
+        pendingImport.value = null
+    }
+
     /**
      * A server link opened from a browser or another app (`vless://…`), or
      * `kankibox://install-sub?url=<https link>&name=<name>` / `kankibox://import?data=<link>` from a panel.
      */
-    fun importDeepLink(uri: Uri) {
+    private fun importDeepLink(uri: Uri) {
         if (uri.scheme != DEEP_LINK_SCHEME) return importText(uri.toString())
         when (uri.host) {
             "install-sub", "install-config" -> {
@@ -150,8 +195,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun importFile(uri: Uri) = action("import") {
         val text = withContext(Dispatchers.IO) {
-            getApplication<Application>().contentResolver.openInputStream(uri)?.use(ShareText::readCapped)
-                ?: throw ImportException(text(R.string.error_file))
+            try {
+                getApplication<Application>().contentResolver.openInputStream(uri)?.use(ShareText::readCapped)
+            } catch (error: IOException) {
+                android.util.Log.w("KankiBox", "ui: cannot read the opened file", error)
+                null
+            } catch (error: SecurityException) {
+                // The app that shared the file took its permission back.
+                android.util.Log.w("KankiBox", "ui: no permission to read the opened file", error)
+                null
+            } ?: throw ImportException(text(R.string.error_file))
         }
         importTextNow(text)
     }

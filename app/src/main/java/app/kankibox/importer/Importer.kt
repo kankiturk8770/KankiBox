@@ -3,9 +3,8 @@ package app.kankibox.importer
 import app.kankibox.core.CoreApi
 import app.kankibox.core.CoreCallException
 import app.kankibox.core.CoreUnavailableException
+import app.kankibox.model.text
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 /** One imported server: its proxy map and, when it came from one, the share link to give back. */
@@ -48,7 +47,7 @@ class Importer(private val core: CoreApi, private val home: File) {
         val notes = skipped.toMutableList()
         val kept = proxies.filterIndexed { index, item ->
             val problem = Transports.problem(item.proxy) ?: issues[index] ?: return@filterIndexed true
-            notes += "${item.proxy["name"]?.jsonPrimitive?.contentOrNull.orEmpty()}: $problem"
+            notes += "${item.proxy.text("name").orEmpty()}: $problem"
             false
         }
         return ImportResult(kept, notes)
