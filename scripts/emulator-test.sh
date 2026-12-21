@@ -102,6 +102,14 @@ through_server() {
   await "$WAIT_S" "the server to log the request" served_more "$before"
 }
 
+# SystemUI binds a tile service only while Quick Settings is open; a click on an unbound tile is dropped.
+click_tile() {
+  adb shell cmd statusbar expand-settings
+  await "$WAIT_S" "the tile to be listed" tile_listed
+  adb shell cmd statusbar click-tile "$TILE"
+  adb shell cmd statusbar collapse
+}
+tile_listed() { [[ "$(adb shell dumpsys activity services "$PKG/.vpn.ToggleTileService")" == *"ServiceRecord"* ]]; }
 no_tun_route() { [[ "$(adb shell ip route show table all)" != *"dev tun0"* ]]; }
 crashed() { [[ "$(adb logcat -d -s AndroidRuntime:E)" == *"Process: $PKG"* ]]; }
 
@@ -142,7 +150,7 @@ await "$WAIT_S" "the server in the list" find_node "$NAME" > /dev/null
 
 step "connecting from the tile"
 adb shell cmd statusbar add-tile "$TILE"
-adb shell cmd statusbar click-tile "$TILE"
+click_tile
 await "$WAIT_S" "the tunnel" tun_up
 await "$WAIT_S" "the VPN to connect" logged "vpn: connected"
 mtu_is 9000 || fail "tunnel MTU is $(adb shell cat /sys/class/net/tun0/mtu), want 9000"
@@ -177,19 +185,20 @@ await "$GEO_WAIT_S" "the running profile to take the database" logged "geoip tru
 through_server "$(served)"
 
 step "disconnecting from the tile"
-adb shell cmd statusbar click-tile "$TILE"
+click_tile
 await "$WAIT_S" "the tunnel to close" tun_gone
 await "$WAIT_S" "the tunnel routes to go" no_tun_route
 if crashed; then fail "the app crashed"; fi
 
-step "reconnecting: the state machine must start again after a stop"
+step "reconnecting from the app's connect button: the state machine must start again after a stop"
 adb logcat -c
-adb shell cmd statusbar click-tile "$TILE"
+adb shell am start -n "$PKG/.ui.MainActivity" > /dev/null
+tap "Connect"
 await "$WAIT_S" "the tunnel" tun_up
 await "$WAIT_S" "the VPN to connect again" logged "vpn: connected"
 mtu_is 1400 || fail "the saved MTU did not survive a reconnect"
 through_server "$(served)"
-adb shell cmd statusbar click-tile "$TILE"
+tap "Disconnect"
 await "$WAIT_S" "the tunnel to close" tun_gone
 if crashed; then fail "the app crashed"; fi
 step "all checks passed"
