@@ -69,7 +69,7 @@ class AppGraph(context: Context) {
     }
 
     companion object {
-        const val USER_AGENT = "KankiBox/${CoreApi.CLIENT_VERSION}"
+        const val USER_AGENT = "KankiBox/${BuildConfig.VERSION_NAME}"
     }
 }
 

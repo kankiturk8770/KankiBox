@@ -1,5 +1,6 @@
 package app.kankibox.core
 
+import app.kankibox.BuildConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -78,7 +79,7 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
                     "core.hello",
                     buildJsonObject {
                         putJsonObject("protocol") { put("min", PROTOCOL); put("max", PROTOCOL) }
-                        putJsonObject("client") { put("name", "KankiBox"); put("version", CLIENT_VERSION) }
+                        putJsonObject("client") { put("name", "KankiBox"); put("version", BuildConfig.VERSION_NAME) }
                     },
                     session = now,
                 )
@@ -331,7 +332,6 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
 
     companion object {
         const val PROTOCOL = 1
-        const val CLIENT_VERSION = "0.1.0"
         /** The Concord release `scripts/build-core.sh` pins. */
         const val CORE_VERSION = "v0.1.0+3"
         private const val APPLY_TIMEOUT_MS = 60_000L
