@@ -85,6 +85,35 @@ for node in ET.parse(sys.stdin).iter("node"):
 sys.exit(1)' "$1"
 }
 
+# The centre of the node named $2 on the same row as the node named $1 (a row's own button).
+find_in_row() {
+  adb shell uiautomator dump /sdcard/kb-ui.xml > /dev/null
+  adb exec-out cat /sdcard/kb-ui.xml | python3 -I -c '
+import re, sys, xml.etree.ElementTree as ET
+label, button = sys.argv[1], sys.argv[2]
+nodes = [(n, list(map(int, re.findall(r"\d+", n.get("bounds"))))) for n in ET.parse(sys.stdin).iter("node")]
+named = lambda want: [b for n, b in nodes if want in (n.get("text"), n.get("content-desc"))]
+for x1, y1, x2, y2 in named(label):
+    for bx1, by1, bx2, by2 in named(button):
+        if by1 <= (y1 + y2) // 2 <= by2 or y1 <= (by1 + by2) // 2 <= y2:
+            print((bx1 + bx2) // 2, (by1 + by2) // 2)
+            sys.exit(0)
+sys.exit(1)' "$1" "$2"
+}
+
+# Taps the button $2 in the row of $1, scrolling down to find it.
+tap_in_row() {
+  local at i
+  for ((i = 0; i < 20; i++)); do
+    if at="$(find_in_row "$1" "$2")"; then
+      adb shell input tap "${at% *}" "${at#* }"
+      return 0
+    fi
+    adb shell input swipe 540 1700 540 900 300
+  done
+  fail "'$2' next to '$1' never appeared on screen"
+}
+
 # Taps $1, scrolling down to find it when $2 is "scroll".
 tap() {
   local at i
@@ -192,7 +221,6 @@ step "changing the MTU while connected"
 adb shell am start -n "$PKG/.ui.MainActivity" > /dev/null
 tap "Menu"
 tap "Settings"
-tap "Connection" scroll
 tap "MTU" scroll
 tap "android.widget.EditText"
 adb shell input keyevent KEYCODE_MOVE_END
@@ -205,8 +233,7 @@ through_server "$(served)"
 step "the new tunnel carries traffic"
 
 step "downloading the GeoIP database while connected"
-tap "Geo databases" scroll
-tap "GeoIP" scroll
+tap_in_row "GeoIP" "Update"
 await "$GEO_WAIT_S" "the running profile to take the database" logged "geoip true"
 through_server "$(served)"
 
