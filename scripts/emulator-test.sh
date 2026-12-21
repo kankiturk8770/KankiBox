@@ -29,6 +29,8 @@ cleanup() {
     adb exec-out screencap -p > "$work/screen.png"
     adb shell uiautomator dump /sdcard/kb-ui.xml > /dev/null
     adb exec-out cat /sdcard/kb-ui.xml > "$work/ui.txt"
+    adb shell run-as "$PKG" ls -la files/core > "$work/core-home.txt" 2>&1
+    adb logcat -d --pid="$(adb shell pidof "$PKG" | tr -d '\r')" > "$work/app-logcat.txt" 2>&1
     { adb shell ls -l /sys/class/net; adb shell ip addr; adb shell ip route show table all; adb shell ip -6 route show table all; } > "$work/net.txt" 2>&1
   fi
 }
@@ -246,6 +248,7 @@ if crashed; then fail "the app crashed"; fi
 step "reconnecting from the app's connect button: the state machine must start again after a stop"
 adb logcat -c
 adb shell am start -n "$PKG/.ui.MainActivity" > /dev/null
+adb shell input keyevent KEYCODE_BACK
 tap "Connect"
 await "$WAIT_S" "the tunnel" tun_up
 await "$WAIT_S" "the VPN to connect again" logged "vpn: connected"
