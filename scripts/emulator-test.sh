@@ -131,6 +131,8 @@ click_tile() {
   fail "the tile click never reached the service ('$1' not logged after $TILE_TRIES tries)"
 }
 tile_listed() { [[ "$(adb shell dumpsys activity services "$PKG/.vpn.ToggleTileService")" == *"ServiceRecord"* ]]; }
+v4_default() { [[ "$(adb shell ip route show table all)" == *"default dev $1 "* ]]; }
+v6_default() { [[ "$(adb shell ip -6 route show table all)" == *"default dev $1 "* ]]; }
 no_tun_route() { [[ "$(adb shell ip route show table all; adb shell ip -6 route show table all)" != *"dev tun"* ]]; }
 crashed() { [[ "$(adb logcat -d -s AndroidRuntime:E)" == *"Process: $PKG"* ]]; }
 
@@ -177,8 +179,9 @@ await "$WAIT_S" "the VPN to connect" logged "vpn: connected"
 tun="$(tun_name)"
 step "the tunnel is $tun"
 mtu_is 9000 || fail "tunnel MTU is '$(tun_mtu)', want 9000"
-[[ "$(adb shell ip route show table all)" == *"default dev $tun"* ]] || fail "no IPv4 default route into the tunnel"
-[[ "$(adb shell ip -6 route show table all)" == *"default dev $tun"* ]] || fail "IPv6 is not routed into the tunnel (it would leak)"
+# netd installs the VPN's routes shortly after the interface comes up.
+await "$WAIT_S" "an IPv4 default route into the tunnel" v4_default "$tun"
+await "$WAIT_S" "an IPv6 default route into the tunnel (without it IPv6 would leak)" v6_default "$tun"
 resolved="$(adb shell "ping -c 1 -W 2 $PROBE_HOST 2>&1 | head -1" | tr -d '\r')"
 [[ "$resolved" == *"(198.18."* ]] || fail "DNS was not answered by the core (fake-ip): '$resolved'"
 step "DNS through the core: $resolved"
