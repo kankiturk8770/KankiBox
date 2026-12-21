@@ -88,11 +88,13 @@ through_server() {
   local before="$1" answer
   answer="$(probe)"
   [[ "$answer" == *" 204"* ]] || fail "no answer through the tunnel: '$answer'"
-  await "$WAIT_S" "the server to log the request" \
-    bash -c '(( $(grep -c -- "--> $1:80" "$2") > $3 ))' _ "$PROBE_HOST" "$work/server.log" "$before"
+  await "$WAIT_S" "the server to log the request" served_more "$before"
 }
 
+# How many requests to the probe host the server has relayed (grep -c prints 0 and exits 1 for none).
 served() { grep -c -- "--> $PROBE_HOST:80" "$work/server.log" || [[ $? == 1 ]]; }
+served_more() { (( $(served) > $1 )); }
+server_started() { grep -q 'started' "$work/server.log"; }
 
 step "waiting for the emulator to boot"
 adb wait-for-device
@@ -112,7 +114,7 @@ rules: ["MATCH,DIRECT"]
 EOF
 "$concord" run -d "$work/server" -c "$work/server/config.yaml" > "$work/server.log" 2>&1 &
 server_pid=$!
-await "$WAIT_S" "the server to listen" bash -c "grep -q 'started' '$work/server.log'"
+await "$WAIT_S" "the server to listen" server_started
 
 step "installing $apk"
 adb install -r -g "$apk"
