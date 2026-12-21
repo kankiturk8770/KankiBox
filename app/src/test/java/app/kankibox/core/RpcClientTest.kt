@@ -218,4 +218,26 @@ class RpcClientTest {
     fun `an unchanged geo database counts as updated`() = runBlocking {
         withTimeout(5_000) { CoreApi(RpcClient(geoCore("GEOSITE", "unchanged" to "")), "/unused", 34).updateGeo("GEOSITE") }
     }
+
+    @Test
+    fun `a geo update already running is waited for instead of failing`() = runBlocking {
+        val core = FakeCore { method, id, _ ->
+            FakeCore.handshake(method, id)?.let { return@FakeCore it }
+            when (method) {
+                "events.watch" -> listOf(FakeCore.result(id, buildJsonObject { put("sub", 6) }))
+                "geo.update" -> listOf(
+                    buildJsonObject {
+                        put("jsonrpc", "2.0"); put("id", id)
+                        put("error", buildJsonObject {
+                            put("code", -32000); put("message", "geo update already in progress: MMDB")
+                            put("data", buildJsonObject { put("kind", "conflict"); put("state", "updating") })
+                        })
+                    },
+                    FakeCore.event(6, "0", listOf(buildJsonObject { put("type", "resourceUpdate"); put("kind", "geo"); put("name", "MMDB"); put("phase", "updated") })),
+                )
+                else -> emptyList()
+            }
+        }
+        withTimeout(5_000) { CoreApi(RpcClient(core), "/unused", 34).updateGeo("MMDB") }
+    }
 }

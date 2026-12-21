@@ -272,7 +272,7 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
     suspend fun updateGeo(type: String) {
         val outcome = try {
             withTimeout(GEO_TIMEOUT_MS) {
-                stream("events.watch", onSubscribed = { call("geo.update", buildJsonObject { put("type", type) }) })
+                stream("events.watch", onSubscribed = { startGeoUpdate(type) })
                     .mapNotNull { geoOutcome(it, type) }
                     .first()
             }
@@ -280,6 +280,19 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
             throw CoreCallException("geo.update", 0, "timeout", "$type: no outcome within $GEO_TIMEOUT_MS ms")
         }
         if (outcome.isNotEmpty()) throw CoreCallException("geo.update", 0, "geo", "$type: $outcome")
+    }
+
+    /**
+     * Starts the download of [type]. The core answers `conflict` only when that database is already
+     * downloading (its own auto-update): that download's outcome is the one waited for, as Concord's
+     * REST route does.
+     */
+    private suspend fun startGeoUpdate(type: String) {
+        try {
+            call("geo.update", buildJsonObject { put("type", type) })
+        } catch (error: CoreCallException) {
+            if (error.kind != CONFLICT) throw error
+        }
     }
 
     /** For a final `resourceUpdate` of geo database [type]: "" on success, else why it failed; null for any other event. */
@@ -364,6 +377,7 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
         const val CORE_VERSION = "v0.1.0+3"
         private const val APPLY_TIMEOUT_MS = 60_000L
         private const val GEO_TIMEOUT_MS = 180_000L
+        private const val CONFLICT = "conflict"
         private const val RPC_SLACK_MS = 5_000L
         /** The core gives a service sweep six timeouts in all (`SWEEP_BUDGET_FACTOR`). */
         private const val SERVICE_BUDGET = 6
