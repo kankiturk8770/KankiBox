@@ -21,8 +21,15 @@ mkdir -p "$work/server"
 server_pid=""
 
 cleanup() {
+  local status=$?
   if [[ -n "$server_pid" ]] && kill -0 "$server_pid" 2> /dev/null; then kill "$server_pid"; fi
   adb logcat -d -s KankiBox:V AndroidRuntime:E > "$work/logcat.txt"
+  # On a failure, what was on screen: most failures are a step that never found its button.
+  if ((status != 0)); then
+    adb exec-out screencap -p > "$work/screen.png"
+    adb shell uiautomator dump /sdcard/kb-ui.xml > /dev/null
+    adb exec-out cat /sdcard/kb-ui.xml > "$work/ui.txt"
+  fi
 }
 trap cleanup EXIT
 
@@ -43,7 +50,11 @@ await() {
   fail "timed out after ${limit}s waiting for $what"
 }
 
-booted() { [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; }
+# A dead emulator process (EMULATOR_PID, when the caller started one) fails at once instead of at the boot limit.
+booted() {
+  if [[ -n "${EMULATOR_PID:-}" ]] && ! kill -0 "$EMULATOR_PID" 2> /dev/null; then fail "the emulator process exited"; fi
+  [[ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" == 1 ]]
+}
 # Outputs are captured whole before matching: a reader that stops early would cut adb off (SIGPIPE).
 link() { adb shell ip link show tun0 2> /dev/null; }
 tun_up() { [[ "$(link)" == *UP* ]]; }
@@ -91,13 +102,15 @@ through_server() {
   await "$WAIT_S" "the server to log the request" served_more "$before"
 }
 
+no_tun_route() { [[ "$(adb shell ip route show table all)" != *"dev tun0"* ]]; }
+crashed() { [[ "$(adb logcat -d -s AndroidRuntime:E)" == *"Process: $PKG"* ]]; }
+
 # How many requests to the probe host the server has relayed (grep -c prints 0 and exits 1 for none).
 served() { grep -c -- "--> $PROBE_HOST:80" "$work/server.log" || [[ $? == 1 ]]; }
 served_more() { (( $(served) > $1 )); }
 server_started() { grep -q 'started' "$work/server.log"; }
 
 step "waiting for the emulator to boot"
-adb wait-for-device
 await "$BOOT_WAIT_S" "boot" booted
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
@@ -166,5 +179,17 @@ through_server "$(served)"
 step "disconnecting from the tile"
 adb shell cmd statusbar click-tile "$TILE"
 await "$WAIT_S" "the tunnel to close" tun_gone
-if [[ "$(adb logcat -d -s AndroidRuntime:E)" == *"Process: $PKG"* ]]; then fail "the app crashed"; fi
+await "$WAIT_S" "the tunnel routes to go" no_tun_route
+if crashed; then fail "the app crashed"; fi
+
+step "reconnecting: the state machine must start again after a stop"
+adb logcat -c
+adb shell cmd statusbar click-tile "$TILE"
+await "$WAIT_S" "the tunnel" tun_up
+await "$WAIT_S" "the VPN to connect again" logged "vpn: connected"
+mtu_is 1400 || fail "the saved MTU did not survive a reconnect"
+through_server "$(served)"
+adb shell cmd statusbar click-tile "$TILE"
+await "$WAIT_S" "the tunnel to close" tun_gone
+if crashed; then fail "the app crashed"; fi
 step "all checks passed"

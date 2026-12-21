@@ -19,7 +19,7 @@ jobs:
   emulator:
     name: Connect, route and reconfigure on an emulator
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -60,9 +60,14 @@ jobs:
       - name: Start the emulator
         run: |
           set -euo pipefail
+          # avdmanager and the emulator default to different AVD homes; one explicit home serves both.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n kb -k "$SYSTEM_IMAGE" -d pixel_6
+          [[ -f "$ANDROID_AVD_HOME/kb.ini" ]] || { echo "::error::avdmanager did not create kb.ini in $ANDROID_AVD_HOME"; exit 1; }
           nohup "$ANDROID_HOME/emulator/emulator" -avd kb -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          echo "EMULATOR_PID=$!" >> "$GITHUB_ENV"
       - name: Emulator test
         run: ./scripts/emulator-test.sh app/build/outputs/apk/debug/app-x86_64-debug.apk build/concord/concord-v0.1.0.3-x86_64-unknown-linux-gnu "$RUNNER_TEMP/kb"
       - name: Upload logs
@@ -73,6 +78,7 @@ jobs:
           path: |
             ${{ runner.temp }}/kb/*.log
             ${{ runner.temp }}/kb/*.txt
+            ${{ runner.temp }}/kb/*.png
             ${{ runner.temp }}/emulator.log
           if-no-files-found: warn
           retention-days: 14
