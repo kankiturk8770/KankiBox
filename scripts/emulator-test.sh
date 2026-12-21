@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# The VPN on a real Android system: a booting emulator (adb), the debug APK, and a Concord binary
+# that serves as the proxy server on the host (10.0.2.2 from the emulator). Imports a server from
+# a link, connects from the Quick Settings tile, checks that traffic and DNS go through the tunnel
+# and the server, that IPv6 is routed into it, changes the MTU while connected (the tunnel must
+# reopen with it), downloads the GeoIP database (the running profile must take it), disconnects.
+# Usage: emulator-test.sh APK CONCORD_BINARY WORK_DIR
+set -euo pipefail
+
+readonly PKG=app.kankibox
+readonly TILE="$PKG/.vpn.ToggleTileService"
+readonly SS_PORT=20002
+readonly WAIT_S=90 BOOT_WAIT_S=600 GEO_WAIT_S=180
+readonly NAME="CI server"
+readonly PROBE_HOST=www.gstatic.com
+
+apk="$1"
+concord="$2"
+work="$3"
+mkdir -p "$work/server"
+server_pid=""
+
+cleanup() {
+  if [[ -n "$server_pid" ]] && kill -0 "$server_pid" 2> /dev/null; then kill "$server_pid"; fi
+  adb logcat -d -s KankiBox:V AndroidRuntime:E > "$work/logcat.txt"
+}
+trap cleanup EXIT
+
+step() { echo "emulator-test: $*"; }
+fail() {
+  echo "emulator-test: FAIL: $*" >&2
+  exit 1
+}
+
+# Runs "$@" once a second until it succeeds, for at most $1 seconds.
+await() {
+  local limit="$1" what="$2" i
+  shift 2
+  for ((i = 0; i < limit; i++)); do
+    if "$@"; then return 0; fi
+    sleep 1
+  done
+  fail "timed out after ${limit}s waiting for $what"
+}
+
+booted() { [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; }
+# Outputs are captured whole before matching: a reader that stops early would cut adb off (SIGPIPE).
+link() { adb shell ip link show tun0 2> /dev/null; }
+tun_up() { [[ "$(link)" == *UP* ]]; }
+tun_gone() { ! link > /dev/null; }
+mtu_is() { [[ "$(adb shell cat /sys/class/net/tun0/mtu | tr -d '\r')" == "$1" ]]; }
+logged() { [[ "$(adb logcat -d -s KankiBox:V)" == *"$1"* ]]; }
+
+# The centre of the first node on screen whose text or description is $1 (or of class $1).
+find_node() {
+  adb shell uiautomator dump /sdcard/kb-ui.xml > /dev/null
+  adb exec-out cat /sdcard/kb-ui.xml | python3 -I -c '
+import re, sys, xml.etree.ElementTree as ET
+want = sys.argv[1]
+for node in ET.parse(sys.stdin).iter("node"):
+    if want in (node.get("text"), node.get("content-desc"), node.get("class")):
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        sys.exit(0)
+sys.exit(1)' "$1"
+}
+
+# Taps $1, scrolling down to find it when $2 is "scroll".
+tap() {
+  local at i
+  for ((i = 0; i < 20; i++)); do
+    if at="$(find_node "$1")"; then
+      adb shell input tap "${at% *}" "${at#* }"
+      return 0
+    fi
+    if [[ "${2:-}" == scroll ]]; then adb shell input swipe 540 1700 540 900 300; else sleep 1; fi
+  done
+  fail "'$1' never appeared on screen"
+}
+
+# An HTTP request from the device shell, an app like any other to the VPN.
+probe() {
+  adb shell "printf 'GET /generate_204 HTTP/1.1\r\nHost: $PROBE_HOST\r\nConnection: close\r\n\r\n' | toybox nc -w 10 $PROBE_HOST 80 | head -1" | tr -d '\r'
+}
+
+# The request reached the internet through the proxy server, not around it.
+through_server() {
+  local before="$1" answer
+  answer="$(probe)"
+  [[ "$answer" == *" 204"* ]] || fail "no answer through the tunnel: '$answer'"
+  await "$WAIT_S" "the server to log the request" \
+    bash -c '(( $(grep -c -- "--> $1:80" "$2") > $3 ))' _ "$PROBE_HOST" "$work/server.log" "$before"
+}
+
+served() { grep -c -- "--> $PROBE_HOST:80" "$work/server.log" || [[ $? == 1 ]]; }
+
+step "waiting for the emulator to boot"
+adb wait-for-device
+await "$BOOT_WAIT_S" "boot" booted
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global animator_duration_scale 0
+
+step "starting the proxy server"
+password="$(openssl rand -hex 16)"
+cat > "$work/server/config.yaml" << EOF
+log-level: info
+mode: rule
+listeners:
+  - {name: ss-in, type: shadowsocks, listen: 127.0.0.1, port: $SS_PORT, cipher: aes-128-gcm, password: "$password"}
+rules: ["MATCH,DIRECT"]
+EOF
+"$concord" run -d "$work/server" -c "$work/server/config.yaml" > "$work/server.log" 2>&1 &
+server_pid=$!
+await "$WAIT_S" "the server to listen" bash -c "grep -q 'started' '$work/server.log'"
+
+step "installing $apk"
+adb install -r -g "$apk"
+adb shell appops set "$PKG" ACTIVATE_VPN allow
+adb logcat -c
+
+step "importing a server from a link"
+userinfo="$(printf 'aes-128-gcm:%s' "$password" | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+adb shell "am start -W -a android.intent.action.VIEW -d 'ss://$userinfo@10.0.2.2:$SS_PORT#CI%20server' $PKG" > /dev/null
+tap "Import"
+await "$WAIT_S" "the server in the list" find_node "$NAME" > /dev/null
+
+step "connecting from the tile"
+adb shell cmd statusbar add-tile "$TILE"
+adb shell cmd statusbar click-tile "$TILE"
+await "$WAIT_S" "the tunnel" tun_up
+await "$WAIT_S" "the VPN to connect" logged "vpn: connected"
+mtu_is 9000 || fail "tunnel MTU is $(adb shell cat /sys/class/net/tun0/mtu), want 9000"
+[[ "$(adb shell ip route show table all)" == *"default dev tun0"* ]] || fail "no IPv4 default route into the tunnel"
+[[ "$(adb shell ip -6 route show table all)" == *"default dev tun0"* ]] || fail "IPv6 is not routed into the tunnel (it would leak)"
+resolved="$(adb shell "ping -c 1 -W 2 $PROBE_HOST 2>&1 | head -1" | tr -d '\r')"
+[[ "$resolved" == *"(198.18."* ]] || fail "DNS was not answered by the core (fake-ip): '$resolved'"
+step "DNS through the core: $resolved"
+through_server "$(served)"
+step "traffic went through the server"
+
+step "changing the MTU while connected"
+adb shell am start -n "$PKG/.ui.MainActivity" > /dev/null
+tap "Menu"
+tap "Settings"
+tap "Connection" scroll
+tap "MTU" scroll
+tap "android.widget.EditText"
+adb shell input keyevent KEYCODE_MOVE_END
+for _ in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DEL; done
+adb shell input text 1400
+tap "Save"
+await "$WAIT_S" "the tunnel to reopen with MTU 1400" mtu_is 1400
+logged "opening a new tunnel" || fail "the service did not log reopening the tunnel"
+through_server "$(served)"
+step "the new tunnel carries traffic"
+
+step "downloading the GeoIP database while connected"
+tap "Geo databases" scroll
+tap "GeoIP" scroll
+await "$GEO_WAIT_S" "the running profile to take the database" logged "geoip true"
+through_server "$(served)"
+
+step "disconnecting from the tile"
+adb shell cmd statusbar click-tile "$TILE"
+await "$WAIT_S" "the tunnel to close" tun_gone
+if [[ "$(adb logcat -d -s AndroidRuntime:E)" == *"Process: $PKG"* ]]; then fail "the app crashed"; fi
+step "all checks passed"
