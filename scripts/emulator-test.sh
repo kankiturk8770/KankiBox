@@ -10,7 +10,7 @@ set -euo pipefail
 readonly PKG=app.kankibox
 readonly TILE="$PKG/.vpn.ToggleTileService"
 readonly SS_PORT=20002
-readonly WAIT_S=90 BOOT_WAIT_S=600 GEO_WAIT_S=180
+readonly WAIT_S=90 BOOT_WAIT_S=600 GEO_WAIT_S=180 TILE_TRIES=3 TILE_WAIT_S=15
 readonly NAME="CI server"
 readonly PROBE_HOST=www.gstatic.com
 
@@ -112,12 +112,24 @@ through_server() {
   await "$WAIT_S" "the server to log the request" served_more "$before"
 }
 
-# SystemUI binds a tile service only while Quick Settings is open; a click on an unbound tile is dropped.
+# SystemUI binds a tile service only while Quick Settings is open, and binds it asynchronously: a click
+# before that is dropped. Each try waits for the service to log $1, at most TILE_TRIES times.
 click_tile() {
-  adb shell cmd statusbar expand-settings
-  await "$WAIT_S" "the tile to be listed" tile_listed
-  adb shell cmd statusbar click-tile "$TILE"
-  adb shell cmd statusbar collapse
+  local i j
+  for ((i = 0; i < TILE_TRIES; i++)); do
+    adb shell cmd statusbar expand-settings
+    await "$WAIT_S" "the tile to be listed" tile_listed
+    adb shell cmd statusbar click-tile "$TILE"
+    for ((j = 0; j < TILE_WAIT_S; j++)); do
+      if logged "$1"; then
+        adb shell cmd statusbar collapse
+        return 0
+      fi
+      sleep 1
+    done
+    adb shell cmd statusbar collapse
+  done
+  fail "the tile click never reached the service ('$1' not logged after $TILE_TRIES tries)"
 }
 tile_listed() { [[ "$(adb shell dumpsys activity services "$PKG/.vpn.ToggleTileService")" == *"ServiceRecord"* ]]; }
 no_tun_route() { [[ "$(adb shell ip route show table all; adb shell ip -6 route show table all)" != *"dev tun"* ]]; }
@@ -160,7 +172,7 @@ await "$WAIT_S" "the server in the list" find_node "$NAME" > /dev/null
 
 step "connecting from the tile"
 adb shell cmd statusbar add-tile "$TILE"
-click_tile
+click_tile "vpn: connecting"
 await "$WAIT_S" "the tunnel" tun_up
 await "$WAIT_S" "the VPN to connect" logged "vpn: connected"
 tun="$(tun_name)"
@@ -197,7 +209,7 @@ await "$GEO_WAIT_S" "the running profile to take the database" logged "geoip tru
 through_server "$(served)"
 
 step "disconnecting from the tile"
-click_tile
+click_tile "vpn: disconnect"
 await "$WAIT_S" "the tunnel to close" tun_gone
 await "$WAIT_S" "the tunnel routes to go" no_tun_route
 if crashed; then fail "the app crashed"; fi
