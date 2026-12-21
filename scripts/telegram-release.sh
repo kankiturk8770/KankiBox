@@ -30,11 +30,15 @@ dist="$1"
 title="$2"
 link="$3"
 
-# The token goes to curl through its config on stdin, never on its command line.
+# The token goes to curl through its config on stdin, never on its command line. HTTP/1.1, as an
+# upload over HTTP/2 to the Bot API can stall with nothing sent or answered; a transfer that moves
+# under STALL_BYTES a second for STALL_SECONDS is cut and retried rather than waited on.
+readonly STALL_BYTES=1024 STALL_SECONDS=60
 send() {
   local path="$1" caption="$2" body
   if ! body=$(printf 'url = "https://api.telegram.org/bot%s/sendDocument"\n' "$TG_BOT_TOKEN" |
-    curl --silent --show-error --fail-with-body --retry 3 --retry-delay 5 --max-time 300 --config - \
+    curl --silent --show-error --fail-with-body --http1.1 --retry 3 --retry-delay 5 --max-time 300 \
+      --speed-limit "$STALL_BYTES" --speed-time "$STALL_SECONDS" --config - \
       --form-string "chat_id=$TG_CHAT_ID" --form "document=@$path" --form-string "caption=$caption"); then
     echo "::error::Telegram refused $(basename "$path"): ${body:-no answer}" >&2
     exit 1
