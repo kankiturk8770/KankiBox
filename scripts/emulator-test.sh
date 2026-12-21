@@ -58,17 +58,17 @@ booted() {
 }
 # Outputs are captured whole before matching: a reader that stops early would cut adb off (SIGPIPE).
 # The VPN's interface, whatever number the system gave it. The shell cannot read /sys/class/net/*/ files
-# (SELinux), so state and MTU come from ip.
-tun_name() { [[ "$(adb shell ip -o link | tr -d '\r')" =~ [0-9]+:\ (tun[0-9]+): ]] && echo "${BASH_REMATCH[1]}"; }
-tun_link() {
-  local name
-  name="$(tun_name)" || return 1
-  adb shell ip -o link show "$name" | tr -d '\r'
+# (SELinux), so state and MTU come from ip link.
+# Sets TUN_NAME, TUN_FLAGS and TUN_MTU from the first tunN line of ip link; fails when there is none.
+tun_read() {
+  [[ "$(adb shell ip link | tr -d '\r')" =~ [0-9]+:\ (tun[0-9]+):\ \<([^\>]*)\>\ mtu\ ([0-9]+) ]] || return 1
+  TUN_NAME="${BASH_REMATCH[1]}" TUN_FLAGS="${BASH_REMATCH[2]}" TUN_MTU="${BASH_REMATCH[3]}"
 }
-tun_up() { [[ "$(tun_link)" == *",UP"* ]]; }
-tun_gone() { ! tun_name > /dev/null; }
-tun_mtu() { [[ "$(tun_link)" =~ \ mtu\ ([0-9]+) ]] && echo "${BASH_REMATCH[1]}"; }
-mtu_is() { [[ "$(tun_mtu)" == "$1" ]]; }
+tun_name() { tun_read && echo "$TUN_NAME"; }
+tun_up() { tun_read && [[ ",$TUN_FLAGS," == *",UP,"* ]]; }
+tun_gone() { ! tun_read; }
+tun_mtu() { tun_read && echo "$TUN_MTU"; }
+mtu_is() { tun_read && [[ "$TUN_MTU" == "$1" ]]; }
 logged() { [[ "$(adb logcat -d -s KankiBox:V)" == *"$1"* ]]; }
 
 # The centre of the first node on screen whose text or description is $1 (or of class $1).
