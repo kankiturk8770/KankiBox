@@ -291,7 +291,10 @@ class RuntimeProfile private constructor(
             putJsonArray("proxy-server-nameserver") { addStrings(direct) }
             putJsonArray("direct-nameserver") { addStrings(direct) }
             val policy = pairs(core.nameserverPolicy).map { (pattern, servers) -> pattern to JsonArray(servers.map(::JsonPrimitive)) }.toMap()
-            val iran = if (settings.iranDirect) mapOf("+.ir" to JsonArray(direct.map(::JsonPrimitive))) else emptyMap()
+            // A policy's servers follow the rules like the remote ones (respect-rules): an Iranian
+            // name would be asked of an Iranian resolver from abroad, which often refuses it. `#DIRECT`
+            // dials them directly; a server that names its own way keeps it.
+            val iran = if (settings.iranDirect) mapOf("+.ir" to JsonArray(direct.map { JsonPrimitive(if ('#' in it) it else "$it#DIRECT") })) else emptyMap()
             // The user's own entries win over KankiBox's for the same pattern.
             if (iran.isNotEmpty() || policy.isNotEmpty()) put("nameserver-policy", JsonObject(iran + policy))
         }

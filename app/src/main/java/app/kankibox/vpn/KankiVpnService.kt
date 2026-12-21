@@ -57,8 +57,8 @@ class KankiVpnService : VpnService() {
         data class Stop(val reason: String?) : Command
     }
 
-    /** What a live tunnel holds; released in [teardown]. */
-    private class Running(val watchers: Job, val network: ConnectivityManager.NetworkCallback)
+    /** What a live tunnel holds; released in [teardown]. [tun] is what Android opened it with. */
+    private class Running(val watchers: Job, val network: ConnectivityManager.NetworkCallback, val tun: TunConfig)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val commands = Channel<Command>(COMMAND_QUEUE)
@@ -138,7 +138,7 @@ class KankiVpnService : VpnService() {
             AppLog.i("vpn: tunnel open: MTU ${tun.mtu}, ${tun.coreAddresses.joinToString()}, per-app ${settings.perAppMode} (${settings.perAppPackages.size} apps)")
             step = "start the tunnel in the core"
             core.startTun(TunSpec(handle, tun.mtu, tun.coreAddresses, TunConfig.CORE_DNS))
-            running = Running(watch(state), followNetworks())
+            running = Running(watch(state), followNetworks(), tun)
             AppLog.i("vpn: connected")
             publish(VpnState.Connected(selectedName(state).orEmpty(), SystemClock.elapsedRealtime()))
         } catch (error: CancellationException) {
@@ -223,7 +223,30 @@ class KankiVpnService : VpnService() {
         }
         AppLog.i("vpn: servers or settings changed, applying without reconnecting")
         runCatchingCore("re-apply") { graph.controller.apply(state) }
+        reopenTunnel(state)
         showSelected(state)
+    }
+
+    /**
+     * The MTU and the per-app list belong to the TUN itself, fixed when Android opens it: a change
+     * to them opens a new one. Android swaps the interface in place and the core takes the new
+     * descriptor over the old (`tun.start` while running), so the engine stays up.
+     */
+    private suspend fun reopenTunnel(state: AppState) {
+        val held = running ?: return
+        val next = TunConfig.from(state.settings, packageName)
+        if (next == held.tun) return
+        AppLog.i("vpn: tunnel settings changed: MTU ${next.mtu}, per-app ${state.settings.perAppMode} (${state.settings.perAppPackages.size} apps), opening a new tunnel")
+        try {
+            val handle = establish(next)
+            graph.core.startTun(TunSpec(handle, next.mtu, next.coreAddresses, TunConfig.CORE_DNS))
+            running = Running(held.watchers, held.network, next)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            AppLog.e("vpn: could not open the new tunnel", error)
+            disconnect(userMessage(error))
+        }
     }
 
     private suspend fun select() {

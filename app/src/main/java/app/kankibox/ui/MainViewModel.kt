@@ -552,6 +552,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateGeo(type: String) = action("geo:$type") {
         graph.core.updateGeo(type)
+        // Rules name a geo database only once it is in the core's home: a running profile built
+        // without it (Iran by GeoIP, the ad block) takes it now, without reconnecting.
+        if (vpn.value is VpnState.Connected) graph.controller.apply(state.value)
         say(text(R.string.geo_updated))
     }
 

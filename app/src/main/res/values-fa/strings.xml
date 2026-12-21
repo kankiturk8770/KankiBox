@@ -311,6 +311,10 @@
     <string name="field_congestion">کنترل ازدحام</string>
     <string name="field_plugin">افزونه</string>
     <string name="field_protocol">پروتکل</string>
+    <string name="field_mux">مالتی‌پلکس (sing-mux، برای سرور Xray نیست)</string>
+    <string name="field_mux_protocol">پروتکل مالتی‌پلکس</string>
+    <string name="field_mux_connections">تعداد اتصال مالتی‌پلکس</string>
+    <string name="field_mux_padding">پدینگ مالتی‌پلکس</string>
     <string name="field_version">نسخه</string>
     <string name="field_token">توکن</string>
     <string name="field_udp_relay_mode">حالت انتقال UDP</string>

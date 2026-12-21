@@ -324,6 +324,10 @@
     <string name="field_congestion">Congestion control</string>
     <string name="field_plugin">Plugin</string>
     <string name="field_protocol">Protocol</string>
+    <string name="field_mux">Multiplex (sing-mux, not for Xray servers)</string>
+    <string name="field_mux_protocol">Multiplex protocol</string>
+    <string name="field_mux_connections">Multiplex connections</string>
+    <string name="field_mux_padding">Multiplex padding</string>
     <string name="field_version">Version</string>
     <string name="field_token">Token</string>
     <string name="field_udp_relay_mode">UDP relay mode</string>

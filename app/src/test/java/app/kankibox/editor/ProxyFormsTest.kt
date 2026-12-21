@@ -83,6 +83,23 @@ class ProxyFormsTest {
         add("naive" to mapOf("quic" to "true"))
         add("snell" to mapOf("version" to "4", "obfs-opts.mode" to "tls"))
         add("gost-relay" to mapOf("tls" to "true"))
+        add("vless" to mapOf("smux.enabled" to "true", "smux.protocol" to "smux"))
+        add("vmess" to mapOf("smux.enabled" to "true", "smux.protocol" to "yamux", "alterId" to "0"))
+        add("trojan" to mapOf("smux.enabled" to "true"))
+        add("ss" to mapOf("smux.enabled" to "true", "smux.padding" to "true"))
+    }
+
+    @Test
+    fun `multiplex is written as the core reads it, and left out under Vision`() {
+        val form = form("vless")
+        val values = filled(form, mapOf("smux.enabled" to "true", "smux.protocol" to "smux"))
+        val muxed = form.build(values, buildJsonObject { put("name", "Muxed") })
+        assertEquals(buildJsonObject { put("enabled", true); put("protocol", "smux"); put("max-connections", 4) }, muxed["smux"])
+        // Off by default: an Xray server refuses sing-mux, so a new server never has it.
+        assertNull(form.build(filled(form, emptyMap()), buildJsonObject { put("name", "Plain") })["smux"])
+        val vision = values + ("flow" to "xtls-rprx-vision")
+        assertTrue(form.shown(vision).none { it.key.startsWith("smux.") })
+        assertNull(form.build(vision, muxed)["smux"])
     }
 
     @Test

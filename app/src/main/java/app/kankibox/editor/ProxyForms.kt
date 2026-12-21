@@ -45,6 +45,8 @@ object ProxyForms {
             tls(nameKey = "servername", reality = true, switchable = true)
             field("encryption", TEXT, OPTIONS, hint = "none")
             field("packet-encoding", CHOICE, OPTIONS, choices = listOf("", "xudp", "packetaddr"))
+            // Vision splices the inner TLS itself; streams multiplexed over it are not.
+            mux { it["flow"].isNullOrEmpty() }
             udp()
         },
         Family.POPULAR to form("vmess", "VMess") {
@@ -57,6 +59,7 @@ object ProxyForms {
             field("packet-encoding", CHOICE, OPTIONS, choices = listOf("", "xudp", "packetaddr"))
             field("global-padding", SWITCH, OPTIONS)
             field("authenticated-length", SWITCH, OPTIONS)
+            mux()
             udp()
         },
         Family.POPULAR to form("trojan", "Trojan") {
@@ -64,6 +67,7 @@ object ProxyForms {
             field("password", SECRET, required = true)
             transport(TROJAN_NETWORKS)
             tls(nameKey = "sni", reality = true, switchable = false)
+            mux()
             udp()
         },
         Family.POPULAR to form("ss", "Shadowsocks") {
@@ -83,6 +87,7 @@ object ProxyForms {
             field("plugin-opts.version", NUMBER_CHOICE, TRANSPORT, choices = listOf("", "1", "2", "3")) { plugin(it) == "shadow-tls" }
             field("client-fingerprint", CHOICE, TRANSPORT, choices = FINGERPRINTS) { plugin(it) == "shadow-tls" }
             field("udp-over-tcp", SWITCH, OPTIONS)
+            mux()
             udp()
         },
         Family.POPULAR to form("hysteria2", "Hysteria2", oneOf = listOf("port" to "ports")) {
@@ -311,6 +316,18 @@ object ProxyForms {
         fun server(portRequired: Boolean = true, portHint: String = "443") {
             field("server", TEXT, required = true, hint = "example.com")
             field("port", PORT, required = portRequired, hint = portHint)
+        }
+
+        /**
+         * sing-mux (`smux`): the streams of many connections over one. sing-box and Concord servers
+         * serve it; Xray servers (3x-ui, Marzban) do not, so it stays off unless turned on.
+         */
+        fun mux(allowed: (Map<String, String>) -> Boolean = { true }) {
+            val on = { values: Map<String, String> -> allowed(values) && values["smux.enabled"] == "true" }
+            field("smux.enabled", SWITCH, OPTIONS, shownWhen = allowed)
+            field("smux.protocol", CHOICE, OPTIONS, choices = listOf("", "smux", "yamux"), blank = "h2mux", shownWhen = on)
+            field("smux.max-connections", NUMBER, OPTIONS, hint = "4", shownWhen = on)
+            field("smux.padding", SWITCH, OPTIONS, shownWhen = on)
         }
 
         /** UDP relay: on unless turned off, as every import makes it. */

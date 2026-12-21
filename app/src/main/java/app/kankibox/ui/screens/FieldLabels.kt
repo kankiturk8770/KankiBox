@@ -70,4 +70,8 @@ private val LABELS = mapOf(
     "udp-relay-mode" to R.string.field_udp_relay_mode,
     "packet-encoding" to R.string.field_packet_encoding,
     "transport" to R.string.field_network,
+    "smux.enabled" to R.string.field_mux,
+    "smux.protocol" to R.string.field_mux_protocol,
+    "smux.max-connections" to R.string.field_mux_connections,
+    "smux.padding" to R.string.field_mux_padding,
 )

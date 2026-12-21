@@ -79,6 +79,16 @@ class RuntimeProfileTest {
     }
 
     @Test
+    fun `Iranian names are resolved by the direct servers, dialed directly`() {
+        val settings = Settings(directDns = listOf("192.0.2.53", "tls://dns.example.com", "https://dns.example.com/dns-query#PROXY"))
+        val dns = RuntimeProfile.build(settings, nodes, GeoFiles(geoip = false, geosite = false)).json["dns"]!!.jsonObject
+        val iran = dns["nameserver-policy"]!!.jsonObject["+.ir"]!!.jsonArray.map { it.jsonPrimitive.content }
+        // Without `#DIRECT` respect-rules would send these queries through the proxy server.
+        assertEquals(listOf("192.0.2.53#DIRECT", "tls://dns.example.com#DIRECT", "https://dns.example.com/dns-query#PROXY"), iran)
+        assertEquals(JsonPrimitive(true), dns["respect-rules"])
+    }
+
+    @Test
     fun `duplicate names get a suffix and reserved group names are never taken`() {
         val withReserved = nodes + Node("x", "PROXY", buildJsonObject { put("type", "socks5"); put("server", "203.0.113.9"); put("port", 1080) })
         val profile = RuntimeProfile.build(Settings(), withReserved, GeoFiles(false, false))
