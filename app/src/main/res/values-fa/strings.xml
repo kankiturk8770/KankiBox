@@ -90,6 +90,7 @@
     <string name="per_app_off">همه برنامه‌ها از VPN</string>
     <string name="per_app_only">فقط برنامه‌های انتخابی</string>
     <string name="per_app_bypass">همه به جز انتخابی‌ها</string>
+    <string name="per_app_none_selected">هنوز هیچ برنامه‌ای انتخاب نشده: تا یکی را از فهرست زیر تیک نزنید، هیچ برنامه‌ای از VPN رد نمی‌شود.</string>
     <string name="system_apps">سیستمی</string>
 
     <string name="section_proxy">پروکسی محلی</string>

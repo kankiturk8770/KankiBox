@@ -91,6 +91,7 @@
     <string name="per_app_off">All apps use the VPN</string>
     <string name="per_app_only">Only selected apps</string>
     <string name="per_app_bypass">All except selected</string>
+    <string name="per_app_none_selected">No app is ticked yet: until you tick one below, no app uses the VPN.</string>
     <string name="system_apps">System</string>
 
     <string name="section_proxy">Local proxy</string>

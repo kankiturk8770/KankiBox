@@ -75,6 +75,15 @@ fun PerAppScreen(model: MainViewModel, onBack: () -> Unit) {
                     FilterChip(settings.perAppMode == mode, { model.updateSettings { it.copy(perAppMode = mode) } }, { Text(stringResource(perAppLabel(mode))) }, Modifier.padding(end = 8.dp))
                 }
             }
+            // With none ticked, no other app is in the tunnel: say so, or the VPN looks on while it carries nothing.
+            if (settings.perAppMode == PerAppMode.ONLY_SELECTED && settings.perAppPackages.isEmpty()) {
+                Text(
+                    stringResource(R.string.per_app_none_selected),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text(stringResource(R.string.search)) })
                 Spacer(Modifier.width(8.dp))
