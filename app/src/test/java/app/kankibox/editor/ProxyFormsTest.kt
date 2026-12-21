@@ -142,6 +142,30 @@ class ProxyFormsTest {
     }
 
     @Test
+    fun `HTTPUpgrade as the core's link reader spells it shows and saves as HTTPUpgrade`() {
+        val form = form("vless")
+        // What `convert.decodeLinks` returns for a `type=httpupgrade` link.
+        val imported = buildJsonObject {
+            put("name", "Upgrade"); put("type", "vless"); put("server", "192.0.2.10"); put("port", 80); put("uuid", Samples.UUID)
+            put("network", "ws"); putJsonObject("ws-opts") { put("path", "/up"); put("v2ray-http-upgrade", true); putJsonObject("headers") { put("Host", "cdn.example.com") } }
+        }
+        val values = form.valuesOf(imported)
+        assertEquals("httpupgrade", values["network"])
+        assertEquals("/up", values["ws-opts.path"])
+
+        // Typed again into an empty form, or saved over the import, it stays HTTPUpgrade.
+        for (built in listOf(form.build(values), form.build(values, imported))) {
+            assertEquals("httpupgrade", built["network"]!!.jsonPrimitive.content)
+            assertNull(built["ws-opts"]!!.jsonObject["v2ray-http-upgrade"])
+            assertEquals("cdn.example.com", built["ws-opts"]!!.jsonObject["headers"]!!.jsonObject["Host"]!!.jsonPrimitive.content)
+        }
+        // Choosing WebSocket makes it WebSocket.
+        val ws = form.build(values + ("network" to "ws"), imported)
+        assertEquals("ws", ws["network"]!!.jsonPrimitive.content)
+        assertNull(ws["ws-opts"]!!.jsonObject["v2ray-http-upgrade"])
+    }
+
+    @Test
     fun `a value the form cannot show is never overwritten`() {
         val form = form("hysteria2")
         // An older profile wrote `ports` as a list; the form edits text, so it leaves it alone.

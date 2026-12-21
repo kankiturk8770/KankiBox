@@ -58,6 +58,7 @@ class ProxyForm(
 
     /** The form's values read from [proxy]; options set in a shape the form does not edit are left to JSON. */
     fun valuesOf(proxy: JsonObject): Map<String, String> = buildMap {
+        val proxy = httpUpgradeAsNetwork(proxy)
         for (field in fields) {
             val text = textOf(field, proxy.at(field.key) ?: continue) ?: continue
             put(field.key, text)
@@ -70,7 +71,7 @@ class ProxyForm(
      * not edit stay as they were.
      */
     fun build(values: Map<String, String>, base: JsonObject = JsonObject(emptyMap())): JsonObject {
-        var out = JsonObject(base + ("type" to JsonPrimitive(type)))
+        var out = httpUpgradeAsNetwork(JsonObject(base + ("type" to JsonPrimitive(type))))
         val shown = shown(values)
         val written = shown.mapTo(HashSet()) { it.key }
         for (field in fields) {
@@ -160,6 +161,23 @@ class ProxyForm(
         }
 
         private const val BYTE_MAX = 255
+
+        /**
+         * [proxy] with HTTPUpgrade spelled `network: httpupgrade`, as the form edits it. The core's
+         * link reader writes it `network: ws` with `ws-opts.v2ray-http-upgrade`, which the core reads
+         * the same; without this the form would show such a server as WebSocket, and choosing
+         * WebSocket would keep it HTTPUpgrade.
+         */
+        private fun httpUpgradeAsNetwork(proxy: JsonObject): JsonObject {
+            val opts = proxy["ws-opts"] as? JsonObject ?: return proxy
+            if ((proxy["network"] as? JsonPrimitive)?.contentOrNull != "ws") return proxy
+            if ((opts[HTTP_UPGRADE] as? JsonPrimitive)?.booleanOrNull != true) return proxy
+            val rest = opts - HTTP_UPGRADE
+            val respelled = proxy + ("network" to JsonPrimitive("httpupgrade"))
+            return JsonObject(if (rest.isEmpty()) respelled - "ws-opts" else respelled + ("ws-opts" to JsonObject(rest)))
+        }
+
+        private const val HTTP_UPGRADE = "v2ray-http-upgrade"
 
         private fun JsonObject.at(path: String): JsonElement? {
             var current: JsonElement = this

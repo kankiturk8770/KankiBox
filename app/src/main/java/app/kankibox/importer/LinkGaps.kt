@@ -10,6 +10,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+import java.net.URLEncoder
 import java.util.Base64
 
 /**
@@ -22,6 +23,8 @@ object LinkGaps {
     /** Xray's later names for transports the core reads by their first name. */
     private val RENAMED_NETWORKS = mapOf("splithttp" to "xhttp", "raw" to "tcp")
     private val QUERY_SCHEMES = setOf("vless", "vmess", "trojan")
+    /** Schemes whose servers always speak TLS and whose core reader drops some or all insecure spellings. */
+    private val TLS_SCHEMES = setOf("tuic", "hysteria", "hysteria2", "hy2", "hysteria2+realm", "hy2+realm", "anytls")
     private val INSECURE_KEYS = listOf("allowinsecure", "insecure", "allow_insecure")
     private val INSECURE_JSON_KEYS = listOf("allowInsecure", "insecure")
     private val TRUE = setOf("1", "true")
@@ -45,6 +48,7 @@ object LinkGaps {
     fun complete(line: String, proxy: JsonObject): JsonObject {
         val scheme = schemeOf(line)
         if (scheme == "vmess") vmessJson(line)?.let { return completeVmessJson(it, proxy) }
+        if (scheme in TLS_SCHEMES) return completeInsecure(line, proxy)
         if (scheme !in QUERY_SCHEMES) return proxy
         val query = LinkQuery.parseLenient(LinkQuery.rawOf(line))
         val out = proxy.toMutableMap()
@@ -61,6 +65,55 @@ object LinkGaps {
             withServerName(out, transportHost(network, query["host"], query["authority"], query["headertype"]))
         }
         return JsonObject(out)
+    }
+
+    /**
+     * [link], the core's share link of [proxy], with what its writer leaves out that [complete] and
+     * v2rayNG read back: the insecure flag of VLESS, VMess and TUIC links, and the REALITY keys and
+     * XHTTP options of Trojan links, which it would otherwise share as TLS over plain TCP. A key the
+     * core wrote is never changed.
+     */
+    fun shareable(proxy: JsonObject, link: String): String {
+        val scheme = schemeOf(link)
+        val insecure = proxy.bool("skip-cert-verify") == true && proxy["reality-opts"] == null
+        // The core writes VMess with an alterId in v2rayN's JSON, without one as a URL like VLESS.
+        if (scheme == "vmess") vmessJson(link)?.let { json ->
+            if (!insecure || INSECURE_JSON_KEYS.any { json[it] != null }) return link
+            val sealed = JsonObject(json + (INSECURE_JSON_KEYS.first() to JsonPrimitive(true)))
+            return "vmess://" + Base64.getEncoder().encodeToString(sealed.toString().encodeToByteArray())
+        }
+        val added = linkedMapOf<String, String>()
+        when (scheme) {
+            "vless", "vmess" -> if (insecure && proxy.bool("tls") == true) added["allowInsecure"] = "1"
+            "tuic" -> if (insecure) added["allow_insecure"] = "1"
+            "trojan" -> shareableTrojan(proxy, added)
+        }
+        val written = LinkQuery.parseLenient(LinkQuery.rawOf(link)).keys.mapTo(HashSet()) { it.lowercase() }
+        added.keys.removeAll { it.lowercase() in written }
+        if (added.isEmpty() || link.isBlank()) return link
+        val pairs = added.entries.joinToString("&") { (key, value) -> "$key=" + URLEncoder.encode(value, "UTF-8").replace("+", "%20") }
+        val fragment = link.indexOf('#').let { if (it < 0) link.length else it }
+        val head = link.substring(0, fragment)
+        val joiner = when {
+            '?' !in head -> "?"
+            head.endsWith("?") || head.endsWith("&") -> ""
+            else -> "&"
+        }
+        return head + joiner + pairs + link.substring(fragment)
+    }
+
+    private fun shareableTrojan(proxy: JsonObject, added: MutableMap<String, String>) {
+        val reality = proxy["reality-opts"] as? JsonObject
+        reality?.text("public-key")?.takeIf { it.isNotEmpty() }?.let { key ->
+            added["security"] = "reality"
+            added["pbk"] = key
+            reality.text("short-id")?.takeIf { it.isNotEmpty() }?.let { added["sid"] = it }
+        }
+        if (proxy.text("network")?.lowercase() == "xhttp") {
+            added["type"] = "xhttp"
+            val opts = proxy["xhttp-opts"] as? JsonObject
+            for (key in listOf("path", "host", "mode")) opts?.text(key)?.takeIf { it.isNotEmpty() }?.let { added[key] = it }
+        }
     }
 
     /** The core reads REALITY keys and the Host header for VLESS and VMess, not for Trojan. */
@@ -86,6 +139,17 @@ object LinkGaps {
                 xhttpOpts(query["path"], host, query["mode"])?.let { out["xhttp-opts"] = it }
             }
         }
+    }
+
+    /**
+     * The core's TUIC reader reads no insecure flag, its Hysteria readers only `insecure` and its
+     * AnyTLS reader only `insecure=1`; v2rayNG skips the certificate check on each spelling.
+     */
+    private fun completeInsecure(line: String, proxy: JsonObject): JsonObject {
+        if (proxy.bool("skip-cert-verify") == true) return proxy
+        val query = LinkQuery.parseLenient(LinkQuery.rawOf(line))
+        if (INSECURE_KEYS.none { query[it]?.lowercase() in TRUE }) return proxy
+        return JsonObject(proxy + ("skip-cert-verify" to JsonPrimitive(true)))
     }
 
     /** The core's VMess JSON reader drops `fp`, `allowInsecure` and every XHTTP option. */

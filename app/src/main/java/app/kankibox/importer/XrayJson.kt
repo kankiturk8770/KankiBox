@@ -43,6 +43,10 @@ object XrayJson {
         configs.forEach { config ->
             val remarks = config.str("remarks")
             val outbounds = (config["outbounds"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            // sing-box names an outbound's protocol `type`, where Xray writes `protocol`.
+            if (outbounds.isNotEmpty() && outbounds.all { it["protocol"] == null && it["type"] != null }) {
+                throw ImportException("sing-box JSON is not supported: import its share links or a Clash profile")
+            }
             val usable = outbounds.filter { it.str("protocol")?.lowercase() !in NON_PROXY }
             usable.forEachIndexed { index, outbound ->
                 val protocol = outbound.str("protocol")?.lowercase().orEmpty()
@@ -134,12 +138,13 @@ object XrayJson {
         val port = endpoint.substringAfterLast(':').toIntOrNull()?.takeIf { it in 1..65535 }
             ?: throw ImportException("WireGuard endpoint has no valid port")
         val addresses = strings(settings["address"]).map { it.substringBefore('/') }
+        val ip = addresses.firstOrNull { ':' !in it } ?: throw ImportException("WireGuard has no IPv4 address")
         return buildJsonObject {
             put("name", name)
             put("type", "wireguard")
             put("server", host)
             put("port", port)
-            addresses.firstOrNull { ':' !in it }?.let { put("ip", it) } ?: throw ImportException("WireGuard has no IPv4 address")
+            put("ip", ip)
             addresses.firstOrNull { ':' in it }?.let { put("ipv6", it) }
             put("private-key", settings.str("secretKey") ?: throw ImportException("WireGuard has no secretKey"))
             put("public-key", peer.str("publicKey") ?: throw ImportException("WireGuard peer has no publicKey"))

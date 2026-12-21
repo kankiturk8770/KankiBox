@@ -16,6 +16,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * - Protocols that relay UDP do so (games, calls, QUIC), as v2rayNG does.
  * - ALPN lists hold no empty entry: VMess links carry `"alpn": ""`, which reads as `[""]`, and the
  *   core's TLS refuses an empty protocol name at every connection.
+ * - VMess bodies are always encrypted: current Xray clients, v2rayNG's among them, send `none` and
+ *   `zero` as AES-128-GCM, and current Xray servers refuse an unencrypted VMess request.
  * - Every proxy has a readable, bounded name (a Clash profile's servers keep theirs).
  */
 object Hardening {
@@ -33,6 +35,7 @@ object Hardening {
             if (out.text("client-fingerprint").isNullOrEmpty()) out["client-fingerprint"] = JsonPrimitive("chrome")
         }
         if (type in UDP_RELAY && out["udp"] == null) out["udp"] = JsonPrimitive(true)
+        if (type == "vmess" && out.text("cipher")?.lowercase() in PLAIN_VMESS) out["cipher"] = JsonPrimitive(VMESS_SEALED)
         (out["alpn"] as? JsonArray)?.let { alpn ->
             val named = alpn.filterNot { (it as? JsonPrimitive)?.contentOrNull.isNullOrBlank() }
             if (named.isEmpty()) out.remove("alpn") else out["alpn"] = JsonArray(named)
@@ -49,5 +52,7 @@ object Hardening {
 
     private fun Map<String, JsonElement>.text(key: String): String? = (this[key] as? JsonPrimitive)?.jsonPrimitive?.contentOrNull
 
+    private val PLAIN_VMESS = setOf("none", "zero")
+    private const val VMESS_SEALED = "aes-128-gcm"
     private val UDP_RELAY = setOf("ss", "ssr", "vmess", "vless", "trojan", "socks5", "snell", "anytls", "mieru")
 }

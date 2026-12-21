@@ -33,7 +33,7 @@ object ProxyForms {
         "2022-blake3-chacha8-poly1305", "aes-128-ctr", "aes-192-ctr", "aes-256-ctr", "aes-128-cfb", "aes-192-cfb", "aes-256-cfb",
         "rc4-md5", "chacha20-ietf", "none",
     )
-    private val VMESS_CIPHERS = listOf("auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero")
+    private val VMESS_CIPHERS = listOf("auto", "aes-128-gcm", "chacha20-poly1305")
     private val QUIC_CONGESTION = listOf("", "bbr", "cubic", "new_reno")
 
     private val forms: List<Pair<Family, ProxyForm>> = listOf(
@@ -78,7 +78,7 @@ object ProxyForms {
             field("plugin-opts.path", TEXT, TRANSPORT, hint = "/") { plugin(it) in WS_PLUGINS }
             field("plugin-opts.tls", SWITCH, TRANSPORT) { plugin(it) in WS_PLUGINS }
             field("plugin-opts.mux", SWITCH, TRANSPORT) { plugin(it) in WS_PLUGINS }
-            field("plugin-opts.skip-cert-verify", SWITCH, TRANSPORT) { plugin(it) in WS_PLUGINS }
+            field("plugin-opts.skip-cert-verify", SWITCH, TRANSPORT) { plugin(it) in WS_PLUGINS || plugin(it) == "shadow-tls" }
             field("plugin-opts.password", SECRET, TRANSPORT) { plugin(it) == "shadow-tls" }
             field("plugin-opts.version", NUMBER_CHOICE, TRANSPORT, choices = listOf("", "1", "2", "3")) { plugin(it) == "shadow-tls" }
             field("client-fingerprint", CHOICE, TRANSPORT, choices = FINGERPRINTS) { plugin(it) == "shadow-tls" }

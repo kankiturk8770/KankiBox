@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -105,6 +106,35 @@ class ParsersTest {
     }
 
     @Test
+    fun `xray json wireguard outbound imports with its addresses, keys and reserved bytes`() {
+        val config = """
+            {"outbounds": [{"protocol": "wireguard", "tag": "wg", "settings": {
+              "secretKey": "${Samples.PRIVATE_KEY}", "address": ["172.16.0.2/32", "2001:db8::2/128"], "mtu": 1280, "reserved": [1, 2, 3],
+              "peers": [{"endpoint": "192.0.2.30:2408", "publicKey": "${Samples.PUBLIC_KEY}", "preSharedKey": "${Samples.PRESHARED}",
+                         "allowedIPs": ["0.0.0.0/0", "::/0"], "keepAlive": 25}]}}]}
+        """.trimIndent()
+        val proxy = XrayJson.parse(config).first.single()
+        assertEquals("wireguard", proxy.str("type"))
+        assertEquals("192.0.2.30", proxy.str("server"))
+        assertEquals("172.16.0.2", proxy.str("ip"))
+        assertEquals("2001:db8::2", proxy.str("ipv6"))
+        assertEquals(Samples.PRIVATE_KEY, proxy.str("private-key"))
+        assertEquals(Samples.PRESHARED, proxy.str("pre-shared-key"))
+        assertEquals(25, proxy["persistent-keepalive"]!!.jsonPrimitive.int)
+        val (none, skipped) = XrayJson.parse(config.replace("\"172.16.0.2/32\", ", ""))
+        assertTrue(none.isEmpty())
+        assertEquals(listOf("wg: WireGuard has no IPv4 address"), skipped)
+    }
+
+    @Test
+    fun `sing-box json is named as such instead of read as an Xray config without protocols`() {
+        val singBox = """{"outbounds": [{"type": "vless", "tag": "proxy", "server": "192.0.2.10", "server_port": 443, "uuid": "${Samples.UUID}"},
+            {"type": "direct", "tag": "direct"}]}"""
+        val error = assertThrows(ImportException::class.java) { XrayJson.parse(singBox) }
+        assertEquals("sing-box JSON is not supported: import its share links or a Clash profile", error.message)
+    }
+
+    @Test
     fun `malformed xray json is a readable error`() {
         val error = assertThrows(ImportException::class.java) { XrayJson.parse("{\"outbounds\": [") }
         assertTrue(error.message!!.startsWith("JSON is malformed"))
@@ -175,6 +205,19 @@ class ParsersTest {
         assertNull(Hardening.apply(vmess)["alpn"])
         val mixed = JsonObject(vmess + ("alpn" to JsonArray(listOf(JsonPrimitive("h2"), JsonPrimitive(" "), JsonPrimitive("http/1.1")))))
         assertEquals(listOf("h2", "http/1.1"), Hardening.apply(mixed)["alpn"]!!.jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test
+    fun `hardening seals VMess none and zero with AES-128-GCM, as current Xray clients send them`() {
+        for (cipher in listOf("none", "zero", "ZERO")) {
+            val vmess = buildJsonObject { put("type", "vmess"); put("server", "192.0.2.10"); put("cipher", cipher) }
+            assertEquals(cipher, "aes-128-gcm", Hardening.apply(vmess)["cipher"]!!.jsonPrimitive.content)
+        }
+        val chosen = buildJsonObject { put("type", "vmess"); put("cipher", "chacha20-poly1305") }
+        assertEquals("chacha20-poly1305", Hardening.apply(chosen)["cipher"]!!.jsonPrimitive.content)
+        // Shadowsocks `none` is its own protocol and stays as written.
+        val ss = buildJsonObject { put("type", "ss"); put("cipher", "none") }
+        assertEquals("none", Hardening.apply(ss)["cipher"]!!.jsonPrimitive.content)
     }
 
     @Test

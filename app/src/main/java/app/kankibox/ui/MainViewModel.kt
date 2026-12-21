@@ -21,6 +21,7 @@ import app.kankibox.core.Traffic
 import app.kankibox.core.resubscribing
 import app.kankibox.importer.ImportException
 import app.kankibox.importer.Imported
+import app.kankibox.importer.LinkGaps
 import app.kankibox.importer.ShareText
 import app.kankibox.importer.SubscriptionFetcher
 import app.kankibox.model.CoreOptions
@@ -471,7 +472,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             emptyMap()
         } else {
             val named = missing.map { JsonObject(it.proxy + ("name" to JsonPrimitive(it.name))) }
-            missing.map(Node::id).zip(graph.core.encodeLinks(named)).toMap()
+            val links = graph.core.encodeLinks(named).zip(named) { link, proxy -> LinkGaps.shareable(proxy, link) }
+            missing.map(Node::id).zip(links).toMap()
         }
         return nodes.mapNotNull { node -> (node.link ?: encoded[node.id])?.takeIf(String::isNotBlank) }
     }

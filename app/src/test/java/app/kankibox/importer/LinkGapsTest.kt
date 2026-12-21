@@ -169,4 +169,71 @@ class LinkGapsTest {
         val link = Samples.VLESS_INSECURE_LINK.replace("allowInsecure=1", "allow_insecure=1")
         assertTrue(LinkGaps.complete(link, decoded)["skip-cert-verify"]!!.jsonPrimitive.boolean)
     }
+
+    @Test
+    fun `TUIC, Hysteria 2 and AnyTLS links keep v2rayNG's insecure flag in every spelling`() {
+        val tuic = json(
+            """{"name":"TUIC","type":"tuic","server":"192.0.2.60","port":"443","udp":true,"uuid":"${Samples.UUID}","password":"secret",
+            "alpn":["h3"],"sni":"www.example.com"}""",
+        )
+        for (flag in listOf("allow_insecure=1", "allowInsecure=1", "insecure=true")) {
+            val link = "tuic://${Samples.UUID}:secret@192.0.2.60:443?congestion_control=bbr&alpn=h3&sni=www.example.com&$flag#TUIC"
+            assertTrue(flag, LinkGaps.complete(link, tuic)["skip-cert-verify"]!!.jsonPrimitive.boolean)
+        }
+        val checked = "tuic://${Samples.UUID}:secret@192.0.2.60:443?sni=www.example.com&allow_insecure=0#TUIC"
+        assertEquals(tuic, LinkGaps.complete(checked, tuic))
+
+        val hy2 = json("""{"name":"HY2","type":"hysteria2","server":"192.0.2.61","port":"443","sni":"www.example.com","skip-cert-verify":false}""")
+        val hy2Link = "hy2://secret@192.0.2.61:443/?sni=www.example.com&allowInsecure=1#HY2"
+        assertTrue(LinkGaps.complete(hy2Link, hy2)["skip-cert-verify"]!!.jsonPrimitive.boolean)
+
+        val anytls = json("""{"name":"AnyTLS","type":"anytls","server":"192.0.2.62","port":443,"password":"secret","skip-cert-verify":false}""")
+        val anytlsLink = "anytls://secret@192.0.2.62:443/?sni=www.example.com&insecure=true#AnyTLS"
+        assertTrue(LinkGaps.complete(anytlsLink, anytls)["skip-cert-verify"]!!.jsonPrimitive.boolean)
+    }
+
+    @Test
+    fun `shared links carry what the core's writer leaves out, and read back to the same server`() {
+        // What `convert.encodeLinks` writes for a Trojan REALITY server from a file: TLS over plain TCP.
+        val reality = json(
+            """{"name":"Trojan REALITY","type":"trojan","server":"192.0.2.50","port":443,"password":"secret","sni":"www.example.com",
+            "client-fingerprint":"chrome","reality-opts":{"public-key":"${Samples.REALITY_PUBLIC}","short-id":"6ba85179e30d4fc2"}}""",
+        )
+        val written = "trojan://secret@192.0.2.50:443?fp=chrome&sni=www.example.com#Trojan%20REALITY"
+        val shared = LinkGaps.shareable(reality, written)
+        assertEquals("$written".substringBefore('#') + "&security=reality&pbk=${Samples.REALITY_PUBLIC}&sid=6ba85179e30d4fc2#Trojan%20REALITY", shared)
+        val decoded = json(
+            """{"name":"Trojan REALITY","type":"trojan","server":"192.0.2.50","port":"443","password":"secret","udp":true,
+            "skip-cert-verify":false,"sni":"www.example.com","client-fingerprint":"chrome"}""",
+        )
+        assertEquals(Samples.REALITY_PUBLIC, LinkGaps.complete(LinkGaps.prepare(shared), decoded).str("reality-opts", "public-key"))
+
+        val xhttp = json(
+            """{"type":"trojan","server":"192.0.2.51","port":443,"password":"secret","sni":"www.example.com","network":"xhttp",
+            "xhttp-opts":{"path":"/x h","host":"cdn.example.com","mode":"stream-one"}}""",
+        )
+        assertEquals(
+            "trojan://secret@192.0.2.51:443?sni=www.example.com&type=xhttp&path=%2Fx%20h&host=cdn.example.com&mode=stream-one",
+            LinkGaps.shareable(xhttp, "trojan://secret@192.0.2.51:443?sni=www.example.com"),
+        )
+
+        val vless = buildJsonObject { put("type", "vless"); put("tls", true); put("skip-cert-verify", true) }
+        assertEquals("vless://u@192.0.2.40:443?security=tls&allowInsecure=1#A", LinkGaps.shareable(vless, "vless://u@192.0.2.40:443?security=tls#A"))
+        // A key the core wrote stays as it is, and a server that checks its certificate gets no flag.
+        assertEquals("vless://u@192.0.2.40:443?AllowInsecure=0", LinkGaps.shareable(vless, "vless://u@192.0.2.40:443?AllowInsecure=0"))
+        val checked = buildJsonObject { put("type", "vless"); put("tls", true) }
+        assertEquals("vless://u@192.0.2.40:443?security=tls", LinkGaps.shareable(checked, "vless://u@192.0.2.40:443?security=tls"))
+
+        val tuic = buildJsonObject { put("type", "tuic"); put("skip-cert-verify", true) }
+        assertEquals("tuic://u:p@192.0.2.60:443?allow_insecure=1", LinkGaps.shareable(tuic, "tuic://u:p@192.0.2.60:443"))
+
+        val vmessLink = vmess("""{"v":"2","ps":"V","add":"192.0.2.70","port":"443","id":"${Samples.UUID}","net":"ws","tls":"tls"}""")
+        val vmessProxy = buildJsonObject { put("type", "vmess"); put("tls", true); put("skip-cert-verify", true) }
+        assertTrue(vmessBody(LinkGaps.shareable(vmessProxy, vmessLink))["allowInsecure"]!!.jsonPrimitive.boolean)
+        assertEquals(
+            "vmess://${Samples.UUID}@192.0.2.70:443?security=tls&type=ws&allowInsecure=1#V",
+            LinkGaps.shareable(vmessProxy, "vmess://${Samples.UUID}@192.0.2.70:443?security=tls&type=ws#V"),
+        )
+        assertEquals("", LinkGaps.shareable(vless, ""))
+    }
 }
