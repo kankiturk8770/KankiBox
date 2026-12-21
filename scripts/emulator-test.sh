@@ -29,6 +29,7 @@ cleanup() {
     adb exec-out screencap -p > "$work/screen.png"
     adb shell uiautomator dump /sdcard/kb-ui.xml > /dev/null
     adb exec-out cat /sdcard/kb-ui.xml > "$work/ui.txt"
+    { adb shell ls -l /sys/class/net; adb shell ip addr; adb shell ip route show table all; adb shell ip -6 route show table all; } > "$work/net.txt" 2>&1
   fi
 }
 trap cleanup EXIT
@@ -56,10 +57,19 @@ booted() {
   [[ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" == 1 ]]
 }
 # Outputs are captured whole before matching: a reader that stops early would cut adb off (SIGPIPE).
-link() { adb shell ip link show tun0 2> /dev/null; }
-tun_up() { [[ "$(link)" == *UP* ]]; }
-tun_gone() { ! link > /dev/null; }
-mtu_is() { [[ "$(adb shell cat /sys/class/net/tun0/mtu | tr -d '\r')" == "$1" ]]; }
+# The VPN's interface, whatever number the system gave it (tun0 on a clean boot, tun1 after a restart).
+tun_name() { [[ "$(adb shell ls /sys/class/net | tr -d '\r')" =~ (tun[0-9]+) ]] && echo "${BASH_REMATCH[1]}"; }
+tun_up() {
+  local name
+  name="$(tun_name)" || return 1
+  [[ "$(adb shell cat "/sys/class/net/$name/operstate" | tr -d '\r')" != down ]]
+}
+tun_gone() { ! tun_name > /dev/null; }
+mtu_is() {
+  local name
+  name="$(tun_name)" || return 1
+  [[ "$(adb shell cat "/sys/class/net/$name/mtu" | tr -d '\r')" == "$1" ]]
+}
 logged() { [[ "$(adb logcat -d -s KankiBox:V)" == *"$1"* ]]; }
 
 # The centre of the first node on screen whose text or description is $1 (or of class $1).
@@ -110,7 +120,7 @@ click_tile() {
   adb shell cmd statusbar collapse
 }
 tile_listed() { [[ "$(adb shell dumpsys activity services "$PKG/.vpn.ToggleTileService")" == *"ServiceRecord"* ]]; }
-no_tun_route() { [[ "$(adb shell ip route show table all)" != *"dev tun0"* ]]; }
+no_tun_route() { [[ "$(adb shell ip route show table all; adb shell ip -6 route show table all)" != *"dev tun"* ]]; }
 crashed() { [[ "$(adb logcat -d -s AndroidRuntime:E)" == *"Process: $PKG"* ]]; }
 
 # How many requests to the probe host the server has relayed (grep -c prints 0 and exits 1 for none).
@@ -153,9 +163,11 @@ adb shell cmd statusbar add-tile "$TILE"
 click_tile
 await "$WAIT_S" "the tunnel" tun_up
 await "$WAIT_S" "the VPN to connect" logged "vpn: connected"
-mtu_is 9000 || fail "tunnel MTU is $(adb shell cat /sys/class/net/tun0/mtu), want 9000"
-[[ "$(adb shell ip route show table all)" == *"default dev tun0"* ]] || fail "no IPv4 default route into the tunnel"
-[[ "$(adb shell ip -6 route show table all)" == *"default dev tun0"* ]] || fail "IPv6 is not routed into the tunnel (it would leak)"
+tun="$(tun_name)"
+step "the tunnel is $tun"
+mtu_is 9000 || fail "tunnel MTU is $(adb shell cat "/sys/class/net/$tun/mtu"), want 9000"
+[[ "$(adb shell ip route show table all)" == *"default dev $tun"* ]] || fail "no IPv4 default route into the tunnel"
+[[ "$(adb shell ip -6 route show table all)" == *"default dev $tun"* ]] || fail "IPv6 is not routed into the tunnel (it would leak)"
 resolved="$(adb shell "ping -c 1 -W 2 $PROBE_HOST 2>&1 | head -1" | tr -d '\r')"
 [[ "$resolved" == *"(198.18."* ]] || fail "DNS was not answered by the core (fake-ip): '$resolved'"
 step "DNS through the core: $resolved"
