@@ -57,19 +57,18 @@ booted() {
   [[ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" == 1 ]]
 }
 # Outputs are captured whole before matching: a reader that stops early would cut adb off (SIGPIPE).
-# The VPN's interface, whatever number the system gave it (tun0 on a clean boot, tun1 after a restart).
-tun_name() { [[ "$(adb shell ls /sys/class/net | tr -d '\r')" =~ (tun[0-9]+) ]] && echo "${BASH_REMATCH[1]}"; }
-tun_up() {
+# The VPN's interface, whatever number the system gave it. The shell cannot read /sys/class/net/*/ files
+# (SELinux), so state and MTU come from ip.
+tun_name() { [[ "$(adb shell ip -o link | tr -d '\r')" =~ [0-9]+:\ (tun[0-9]+): ]] && echo "${BASH_REMATCH[1]}"; }
+tun_link() {
   local name
   name="$(tun_name)" || return 1
-  [[ "$(adb shell cat "/sys/class/net/$name/operstate" | tr -d '\r')" != down ]]
+  adb shell ip -o link show "$name" | tr -d '\r'
 }
+tun_up() { [[ "$(tun_link)" == *",UP"* ]]; }
 tun_gone() { ! tun_name > /dev/null; }
-mtu_is() {
-  local name
-  name="$(tun_name)" || return 1
-  [[ "$(adb shell cat "/sys/class/net/$name/mtu" | tr -d '\r')" == "$1" ]]
-}
+tun_mtu() { [[ "$(tun_link)" =~ \ mtu\ ([0-9]+) ]] && echo "${BASH_REMATCH[1]}"; }
+mtu_is() { [[ "$(tun_mtu)" == "$1" ]]; }
 logged() { [[ "$(adb logcat -d -s KankiBox:V)" == *"$1"* ]]; }
 
 # The centre of the first node on screen whose text or description is $1 (or of class $1).
@@ -177,7 +176,7 @@ await "$WAIT_S" "the tunnel" tun_up
 await "$WAIT_S" "the VPN to connect" logged "vpn: connected"
 tun="$(tun_name)"
 step "the tunnel is $tun"
-mtu_is 9000 || fail "tunnel MTU is $(adb shell cat "/sys/class/net/$tun/mtu"), want 9000"
+mtu_is 9000 || fail "tunnel MTU is '$(tun_mtu)', want 9000"
 [[ "$(adb shell ip route show table all)" == *"default dev $tun"* ]] || fail "no IPv4 default route into the tunnel"
 [[ "$(adb shell ip -6 route show table all)" == *"default dev $tun"* ]] || fail "IPv6 is not routed into the tunnel (it would leak)"
 resolved="$(adb shell "ping -c 1 -W 2 $PROBE_HOST 2>&1 | head -1" | tr -d '\r')"
