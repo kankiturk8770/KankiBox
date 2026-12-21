@@ -1,14 +1,17 @@
 package app.kankibox.core
 
 import app.kankibox.BuildConfig
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -93,8 +96,8 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
     private suspend fun call(method: String, params: JsonObject? = null, timeoutMs: Long = RpcClient.DEFAULT_TIMEOUT_MS): JsonElement =
         rpc.call(method, params, timeoutMs, session = readySession())
 
-    private fun stream(method: String, params: JsonObject? = null): Flow<JsonElement> = flow {
-        emitAll(rpc.stream(method, params, session = readySession()))
+    private fun stream(method: String, params: JsonObject? = null, onSubscribed: (suspend () -> Unit)? = null): Flow<JsonElement> = flow {
+        emitAll(rpc.stream(method, params, session = readySession(), onSubscribed = onSubscribed))
     }
 
     /** Applies the profile at the absolute [path] (a file in the home directory), selecting [selection]. */
@@ -261,9 +264,34 @@ class CoreApi(private val rpc: RpcClient, private val home: String, private val 
         )
     }
 
-    /** Downloads one geo database: `MMDB`, `ASN` or `GEOSITE`. */
+    /**
+     * Downloads one geo database (`MMDB`, `ASN` or `GEOSITE`) and returns once it is installed.
+     * `geo.update` only starts the download; its outcome comes on `events.watch`, so the watch is
+     * open before the download starts and this waits for that database's final phase.
+     */
     suspend fun updateGeo(type: String) {
-        call("geo.update", buildJsonObject { put("type", type) }, timeoutMs = GEO_TIMEOUT_MS)
+        val outcome = try {
+            withTimeout(GEO_TIMEOUT_MS) {
+                stream("events.watch", onSubscribed = { call("geo.update", buildJsonObject { put("type", type) }) })
+                    .mapNotNull { geoOutcome(it, type) }
+                    .first()
+            }
+        } catch (timeout: TimeoutCancellationException) {
+            throw CoreCallException("geo.update", 0, "timeout", "$type: no outcome within $GEO_TIMEOUT_MS ms")
+        }
+        if (outcome.isNotEmpty()) throw CoreCallException("geo.update", 0, "geo", "$type: $outcome")
+    }
+
+    /** For a final `resourceUpdate` of geo database [type]: "" on success, else why it failed; null for any other event. */
+    private fun geoOutcome(event: JsonElement, type: String): String? {
+        val body = event as? JsonObject ?: return null
+        val field = { key: String -> body[key]?.jsonPrimitive?.contentOrNull }
+        if (field("type") != "resourceUpdate" || field("kind") != "geo" || field("name") != type) return null
+        return when (field("phase")) {
+            "updated", "unchanged" -> ""
+            "failed" -> field("error").orEmpty().ifEmpty { "download failed" }
+            else -> null
+        }
     }
 
     /** Fetches [urls] through [proxy] and returns the first body, or why none answered. */

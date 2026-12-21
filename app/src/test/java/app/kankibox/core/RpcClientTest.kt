@@ -181,4 +181,41 @@ class RpcClientTest {
         assertTrue(core.receiver!!.onFrame("not json".encodeToByteArray()))
         assertEquals(JsonPrimitive("fine"), rpc.call("again"))
     }
+
+    /** A core whose `geo.update` only starts the download and reports [phases] for [name] on `events.watch`, as Concord does. */
+    private fun geoCore(name: String, vararg phases: Pair<String, String>) = FakeCore { method, id, _ ->
+        FakeCore.handshake(method, id)?.let { return@FakeCore it }
+        when (method) {
+            "events.watch" -> listOf(FakeCore.result(id, buildJsonObject { put("sub", 4) }))
+            "geo.update" -> listOf(FakeCore.result(id, JsonObject(emptyMap()))) + phases.mapIndexed { index, (phase, error) ->
+                FakeCore.event(4, "$index", listOf(
+                    buildJsonObject { put("type", "resourceUpdate"); put("kind", "geo"); put("name", "ASN"); put("phase", "updated") },
+                    buildJsonObject { put("type", "resourceUpdate"); put("kind", "geo"); put("name", name); put("phase", phase); put("error", error) },
+                ))
+            }
+            else -> emptyList()
+        }
+    }
+
+    @Test
+    fun `a geo update returns only after the database's final phase, with the watch opened before the download`() = runBlocking {
+        val core = geoCore("MMDB", "updating" to "", "updated" to "")
+        withTimeout(5_000) { CoreApi(RpcClient(core), "/unused", 34).updateGeo("MMDB") }
+        val methods = core.methods().filter { it == "events.watch" || it == "geo.update" }
+        assertEquals(listOf("events.watch", "geo.update"), methods)
+    }
+
+    @Test
+    fun `a geo update whose download fails throws the core's reason, not success`() {
+        val core = geoCore("MMDB", "updating" to "", "failed" to "fetch: connection refused")
+        val error = assertThrows(CoreCallException::class.java) {
+            runBlocking { withTimeout(5_000) { CoreApi(RpcClient(core), "/unused", 34).updateGeo("MMDB") } }
+        }
+        assertTrue(error.message, error.message.contains("connection refused"))
+    }
+
+    @Test
+    fun `an unchanged geo database counts as updated`() = runBlocking {
+        withTimeout(5_000) { CoreApi(RpcClient(geoCore("GEOSITE", "unchanged" to "")), "/unused", 34).updateGeo("GEOSITE") }
+    }
 }

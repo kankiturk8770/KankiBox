@@ -79,7 +79,8 @@ class RpcClient(private val transport: FrameTransport) {
      * Subscribes to the stream [method]: emits its snapshot (when it has one) and then every event,
      * until the collector stops, which cancels the subscription.
      */
-    fun stream(method: String, params: JsonObject? = null, session: Long? = null): Flow<JsonElement> = flow {
+    /** [onSubscribed] runs once the core has confirmed the subscription, before anything is emitted. */
+    fun stream(method: String, params: JsonObject? = null, session: Long? = null, onSubscribed: (suspend () -> Unit)? = null): Flow<JsonElement> = flow {
         val current = sessionFor(session)
         val id = nextId.getAndIncrement()
         val state = StreamState(Channel(STREAM_BUFFER))
@@ -96,6 +97,7 @@ class RpcClient(private val transport: FrameTransport) {
             } catch (timeout: TimeoutCancellationException) {
                 throw CoreCallException(method, TIMEOUT_CODE, "timeout", "no answer within $DEFAULT_TIMEOUT_MS ms")
             }
+            onSubscribed?.invoke()
             answer["snapshot"]?.takeUnless { it is JsonNull }?.let { emit(it) }
             for (batch in state.events) {
                 when (batch) {
