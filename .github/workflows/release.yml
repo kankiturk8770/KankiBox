@@ -18,22 +18,28 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
-      # Without all three secrets the build would quietly produce an unsigned APK that cannot be installed.
-      - name: Check signing secrets
+      # Without the signing secrets the build would quietly produce an unsigned APK that cannot be installed;
+      # the Telegram pair is checked here too, so a missing or malformed one fails before the long build.
+      - name: Check secrets
         env:
           KEYSTORE_BASE64: ${{ secrets.KB_KEYSTORE_BASE64 }}
           KB_KEYSTORE_PASS: ${{ secrets.KB_KEYSTORE_PASS }}
           KB_KEY_ALIAS: ${{ secrets.KB_KEY_ALIAS }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
           set -euo pipefail
           missing=()
           [[ -n "$KEYSTORE_BASE64" ]] || missing+=(KB_KEYSTORE_BASE64)
           [[ -n "$KB_KEYSTORE_PASS" ]] || missing+=(KB_KEYSTORE_PASS)
           [[ -n "$KB_KEY_ALIAS" ]] || missing+=(KB_KEY_ALIAS)
+          [[ -n "$TG_BOT_TOKEN" ]] || missing+=(TG_BOT_TOKEN)
+          [[ -n "$TG_CHAT_ID" ]] || missing+=(TG_CHAT_ID)
           if (( ${#missing[@]} > 0 )); then
             echo "::error::Add the repository secrets ${missing[*]} (Settings > Secrets and variables > Actions)"
             exit 1
           fi
+          scripts/telegram-release.sh --check
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -79,6 +85,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --title "KankiBox $GITHUB_REF_NAME" --generate-notes
+      # A tag sends the published release; a run by hand sends its signed artifact as a test build.
+      - name: Send to Telegram
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            scripts/telegram-release.sh dist "KankiBox $GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"
+          else
+            scripts/telegram-release.sh dist "KankiBox test build ${GITHUB_SHA::7}" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi
       - name: Remove signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"

@@ -52,6 +52,8 @@ export ANDROID_HOME=/path/to/android-sdk ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0
 
 Needs JDK 17, Android SDK 36, NDK 29 and Rust 1.100 (pinned by `rust-toolchain.toml`).
 
+A `v*` tag runs `.github/workflows/release.yml`: it publishes the signed APKs as a GitHub release and sends the phone APKs to Telegram. It needs the repository secrets `KB_KEYSTORE_BASE64`, `KB_KEYSTORE_PASS`, `KB_KEY_ALIAS`, `TG_BOT_TOKEN` and `TG_CHAT_ID`.
+
 ### License
 
 GPL-3.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
